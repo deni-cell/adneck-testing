@@ -1,0 +1,19 @@
+/* What a month takes: four sliders, the cheapest plan that fits, and that plan's tasks as dots, 25 in a row. Prices and allowances are the ones on the cards above; 100 more tasks cost $5 on any paid plan. */
+{
+  const PLANS = [{ name: 'Free', m: 0, y: 0, tasks: 25, brands: 1, each: 1, read: true }, { name: 'Solo', m: 29, y: 23, tasks: 600, brands: 1, each: 1 }, { name: 'Studio', m: 99, y: 79, tasks: 2500, brands: 5, each: 4 }, { name: 'Agency', m: 299, y: 239, tasks: 10000, brands: 25, each: 16 }];
+  const root = document.querySelector('.month'), ins = [...root.querySelectorAll('input')], outs = [...root.querySelectorAll('output')], canvas = root.querySelector('canvas'), g = canvas.getContext('2d'), big = root.querySelector('.sum b'), small = root.querySelector('.sum p'), go = root.querySelector('.sum .btn'), scale = root.querySelector('.each'), cards = document.querySelector('.plans'), calm = matchMedia('(prefers-reduced-motion: reduce)').matches, N = 25, n = v => v.toLocaleString('en-US');
+  const size = new Float32Array(N * N), hot = new Float32Array(N * N); let full = 0, used = 0, id = 0, last = 0, plan;
+  function work() {
+    const [brands, reports, ads, moves] = ins.map(i => +i.value), tasks = Math.round(brands * (reports * 30 + (ads + moves) * 52 / 12)), key = cards.classList.contains('year') ? 'y' : 'm'; ins.forEach((i, k) => { outs[k].textContent = i.value; i.style.setProperty('--v', (i.value - i.min) / (i.max - i.min)); });
+    const cost = p => p[key] + (p.read ? 0 : Math.ceil(Math.max(0, tasks - p.tasks) / 100) * 5), fits = PLANS.filter(p => p.brands >= brands && (!p.read || !ads && !moves && tasks <= p.tasks)); plan = fits.reduce((a, b) => cost(b) < cost(a) ? b : a);
+    const extra = Math.ceil(Math.max(0, tasks - plan.tasks) / 100) * 100; big.textContent = `${plan.name}, $${n(cost(plan))} a month`; small.textContent = (extra ? `${n(tasks)} tasks, ${n(extra)} extra for $${n(extra / 20)}` : `${n(tasks)} of ${n(plan.tasks)} tasks`) + (key === 'y' && plan.m ? ', paid yearly' : ''); go.textContent = plan.m ? `Choose ${plan.name}` : 'Start free'; scale.textContent = plan.each > 1 ? `One dot is ${plan.each} tasks.` : 'One dot is one task.';
+    full = plan.tasks / plan.each; used = Math.min(full, Math.ceil(tasks / plan.each)); wake();
+  }
+  function draw(now) { id = 0; const dt = Math.min(.05, (now - last) / 1000); last = now; const w = canvas.clientWidth, r = Math.min(2, devicePixelRatio || 1); if (!w) return; if (canvas.width !== Math.round(w * r)) canvas.width = canvas.height = Math.round(w * r); g.setTransform(r, 0, 0, r, 0, 0); g.clearRect(0, 0, w, w); const c = w / N; let moving = false;
+    for (let i = 0; i < N * N; i++) { const ts = i < full ? 1 : 0, th = i < used ? 1 : 0, k = calm ? 1 : 1 - Math.exp(-dt / (.05 + .11 * ((i / N | 0) / N))); size[i] += (ts - size[i]) * k; hot[i] += (th - hot[i]) * k; if (Math.abs(ts - size[i]) > .01 || Math.abs(th - hot[i]) > .01) moving = true; if (size[i] < .02) continue; const h = hot[i]; g.fillStyle = `rgb(${62 + 193 * h | 0},${62 + 45 * h | 0},${66 - 4 * h | 0})`; g.beginPath(); g.arc((i % N + .5) * c, ((i / N | 0) + .5) * c, c * (.17 + .15 * h) * size[i], 0, 7); g.fill(); }
+    if (moving) wake(); }
+  const wake = () => { if (!id) { last = performance.now(); id = requestAnimationFrame(draw); } };
+  ins.forEach(i => i.addEventListener('input', work)); document.querySelector('.bill').addEventListener('click', () => setTimeout(work)); new ResizeObserver(wake).observe(canvas); work(); window.adneckMonth = { get plan() { return plan; } };
+  // the address under the three steps
+  const copy = document.querySelector('.go .addr'), word = copy.querySelector('span'); let t = 0; copy.addEventListener('click', async () => { try { await navigator.clipboard.writeText('https://adneck.com/mcp'); word.textContent = 'Copied'; } catch { word.textContent = 'Select'; } clearTimeout(t); t = setTimeout(() => { word.textContent = 'Copy'; }, 1800); });
+}
