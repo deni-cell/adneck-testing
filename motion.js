@@ -32,7 +32,7 @@ Promise.all([...document.querySelectorAll('link[rel=stylesheet]')].map(l => l.sh
       const tall = items.map(x => x.box.firstChild.getBoundingClientRect().height), rows = items.reduce((h, x) => h + x.d.getBoundingClientRect().height - x.box.getBoundingClientRect().height, 0);
       items.forEach((x, i) => { x.d.open = was[i]; }); list.style.minHeight = Math.ceil(rows + Math.max(...tall)) + 'px';
     };
-    new ResizeObserver(() => { if (list.clientWidth !== width) { width = list.clientWidth; size(); } }).observe(list); document.fonts.ready.then(size);
+    new ResizeObserver(() => requestAnimationFrame(() => { if (list.clientWidth !== width) { width = list.clientWidth; size(); } })).observe(list); document.fonts.ready.then(size);
   }
 
   /* ---------- buttons: the light starts where the mouse comes in and withdraws to where it leaves ---------- */
@@ -69,7 +69,7 @@ Promise.all([...document.querySelectorAll('link[rel=stylesheet]')].map(l => l.sh
     });
   }
 
-  if (still.matches) { const yes = document.querySelector('.btns button'); yes.addEventListener('click', () => { yes.textContent = 'Approved'; yes.disabled = true; }); return; }
+  if (still.matches) return;
 
   /* ---------- shared helpers ---------- */
   const $ = (s, at = document) => at.querySelector(s), $$ = (s, at = document) => [...at.querySelectorAll(s)];
@@ -181,7 +181,7 @@ Promise.all([...document.querySelectorAll('link[rel=stylesheet]')].map(l => l.sh
       halo.style.opacity = inner.style.opacity = 1; halo.style.background = round(ORANGE, .5); inner.style.background = round('255,226,204', .6);
     }
     fit(); const p = player(name, box, frame, { start: .4, stop: .1 });
-    let size = W + 'x' + H; new ResizeObserver(() => { if (box.clientWidth + 'x' + box.clientHeight !== size) { fit(); size = W + 'x' + H; frame(p.t); } }).observe(box);
+    let size = W + 'x' + H; new ResizeObserver(() => requestAnimationFrame(() => { if (box.clientWidth + 'x' + box.clientHeight !== size) { fit(); size = W + 'x' + H; frame(p.t); } })).observe(box);
   }
   connect('fan', $('.fan'), {
     view: [227, 188], ground: '#18181a', ...PACE.fan,
@@ -228,138 +228,8 @@ Promise.all([...document.querySelectorAll('link[rel=stylesheet]')].map(l => l.sh
     fit();
     new IntersectionObserver(a => { if (p.held) return; const r = a[a.length - 1].intersectionRatio; if (r >= .45) p.play(); else if (r < .15) p.pause(); }, { threshold: [0, .1, .15, .2, .4, .45, .5] }).observe(pic);
     const refit = () => { if (pic.clientWidth + 'x' + pic.clientHeight !== size) fit(); };
-    new ResizeObserver(refit).observe(pic); document.fonts.ready.then(fit);
+    new ResizeObserver(() => requestAnimationFrame(refit)).observe(pic); document.fonts.ready.then(fit);
     addEventListener('pageshow', fit); document.addEventListener('visibilitychange', () => { if (!document.hidden) fit(); });
-  }
-
-  /* ---------- goal: one place to look at a time. The chat is alone in the middle until the answer is there, then it moves aside and
-     hands over to the budget, which hands back for the approval. The side that waits is dimmed. Plays once and stays. ---------- */
-  {
-    const stage = $('.stage'), chat = $('.chat', stage), card = $('.card', stage), wire = $('.wire', stage), signal = $('i', wire);
-    const ask = $(':scope > .q', chat), work = $('.work', chat), reply = $('.reply', chat), btns = $('.btns', chat), box = $('.box', chat), yes = $('button', btns);
-    const SAID = ask.textContent, HINT = box.textContent, N = 130, A = 60, M = 45;
-    box.replaceChildren(make('span')); const typed = box.firstChild;
-
-    // the moments, in seconds. On a phone nothing plays by itself: the chat is already answered when it comes into view,
-    // and only Approve moves anything: the page goes down to the budget, the approval travels along the line and the dial plays.
-    const PHONE = innerWidth <= 860;
-    const T = PHONE ? { show: -1, type: -10, send: -9.5, work: -9, run: [-9, -9, -9], check: [-8.9, -8.9, -8.9], think: -8.5, say: -8.3, say2: -8.2,
-      hand: -6, dot: -5.5, line: -5.5, card: -5.5, land: -5.5, lines: -5, back: -2, press: .3,
-      signal: 1.05, move: 1.75, set: 3.3, rest: 4.1, end: 4.7 } : { show: 0, type: .35, send: 2.7, // types from the first moment
-      work: 3.3, run: [3.9, 5.2, 6.5], check: [5.05, 6.35, 7.65], think: 8.1, say: 9.1, say2: 10.5,
-      hand: 11.7,                   // the chat moves aside
-      dot: 12.35, line: 12.45, card: 12.7, land: 13.08, // its dot opens, the line grows out of it, the budget comes to meet it, the second dot opens where they touch
-      lines: 13.35, move: 15.1,
-      back: 16.65, press: 17.7,     // back to the chat, and here it waits: nothing moves until someone clicks Approve
-      signal: 17.95, set: 18.55, rest: 19.45, end: 20.05 };
-    let approved = false;
-
-    // spinners next to the three checks
-    const items = $$('li', work).map(li => {
-      const spin = make('span', 'spin', '<svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke-width="1.5"><circle cx="8" cy="8" r="6" stroke="#4a4a4e"/><path d="M8 2a6 6 0 0 1 6 6" stroke="#ff6336" stroke-linecap="round"/></svg>'); li.append(spin);
-      const path = $('.ck path', li); path.setAttribute('pathLength', 1); path.setAttribute('stroke-dasharray', '1 1.2');
-      return { li, spin, arc: $('path', spin), path, count: $('span', li) };
-    });
-    const tally = $('p span', work);
-    const words = $$('p', reply).map(p => { p.innerHTML = p.textContent.split(' ').map(w => `<span>${w}</span>`).join(' '); return $$('span', p); });
-    const wait = make('span', 'wait', '<i></i><i></i><i></i>'); words[0][0].parentNode.before(wait);
-
-    // the dial
-    const ticks = $$('.dial rect', card), GREY = rgb('#bfb8a6');
-    const full = ticks.map((_, i) => blend([222, 60, 8], [255, 112, 64], Math.min(i / 104, 1))), more = ticks.map((_, i) => blend([255, 104, 56], [255, 150, 104], unit((i - A) / 44)));
-    const dial = $('.dial', card), plus = $('p', dial), now = make('p', '', '<b>$130</b>a day'), set = make('p', 'set', '<svg viewBox="-13 -13 52 52" fill="none" stroke="#fff" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"><path d="M6 13.5l5 5 9.500-11"/></svg>Set for next week'); plus.after(now, set);
-    now.setAttribute('aria-hidden', true);
-    const total = $('.top span', card), rows = $$('.row', card).map(r => ({ row: r, old: $('.old', r), fresh: $('.new', r), value: $('b', r) }));
-
-    // the side that waits is dimmed with the page colour on top, not with transparency: the dot grid behind must not show through
-    const [chatDim, cardDim] = [chat, card].map(e => { const d = make('span', 'dim'); e.append(d); return d; });
-
-    let tall, aside = 0, size = '';
-    function fit() {
-      stage.classList.remove('live'); [stage, chat, card].forEach(e => { e.style.minHeight = e.style.height = ''; delete e._was?.height; });
-      rows.forEach(r => { text(r.value, r === rows[0] ? '$105' : '$25'); r.fresh.style.width = r.fresh.style.marginLeft = ''; delete r.fresh._was; r.w = r.fresh.offsetWidth; });
-      const end = chat.offsetHeight, foot = e => { let y = e.offsetHeight; for (; e !== chat; e = e.offsetParent) y += e.offsetTop; return y + 20 + 68; };
-      const ps = $$('p', reply), p1 = ps[0], p2 = ps[ps.length - 1];
-      tall = { chat: [137, foot(ask), foot(work), foot(p1), foot(p2), end].map(v => Math.min(v, end)) };
-      aside = innerWidth > 1140 ? (stage.clientWidth - chat.offsetWidth) / 2 - (chat.offsetLeft - stage.offsetLeft) : 0; // from its place to the middle
-      stage.style.minHeight = stage.offsetHeight + 'px'; stage.classList.add('live'); size = stage.clientWidth;
-    }
-    const steps = (t, values, times, length = .8) => times.reduce((v, at, i) => v + (values[i + 1] - values[i]) * ramp(t, at, length, soft), values[0]);
-    const rise = (e, p, y = 10) => style(e, { opacity: r2(p), transform: p === 1 ? 'none' : `translateY(${r2(y * (1 - p))}px)` });
-
-    function frame(t) {
-      const side = innerWidth > 1140, CHAT = .42, CARD = .55;
-      const over = ramp(t, T.hand + .5, .6, inOut), back2 = ramp(t, T.back - .1, .55, inOut), set2 = ramp(t, T.signal + .25, .5, inOut), all = ramp(t, T.rest, .6, inOut);
-      const chatLit = PHONE ? 1 : mix(1, CHAT, Math.max(0, over - back2 + set2 - all)), cardLit = PHONE ? 1 : mix(1, CARD, Math.max(0, back2 - set2));
-      const inn = ramp(t, T.show, .7), slide = ramp(t, T.hand, 1, inOut), shown = ramp(t, T.card, .75);
-      style(chatDim, { opacity: r2(1 - chatLit) }); style(cardDim, { opacity: r2(1 - cardLit) });
-      style(chat, { opacity: r2(inn), transform: inn === 1 && (slide === 1 || !aside) ? 'none' : `translate(${r2(aside * (1 - slide))}px,${r2(16 * (1 - inn))}px)`, height: r2(steps(t, tall.chat, [T.send, T.work, T.think, T.say2 - .2, T.back])) + 'px' });
-      style(card, { opacity: r2(shown), transform: shown === 1 ? 'none' : side ? `translateX(${r2(34 * (1 - shown))}px)` : `translateY(${r2(24 * (1 - shown))}px)` });
-      const grow = ramp(t, T.line, .75, smooth), one = ramp(t, T.dot, .45, back), two = ramp(t, T.land, .45, back);
-      style(wire, { visibility: one ? 'visible' : 'hidden', transform: slide === 1 || !aside ? 'none' : `translateX(${r2(aside * (1 - slide))}px)`, backgroundSize: side ? `${r2(grow * 100)}% 100%` : `100% ${r2(grow * 100)}%` });
-      if (wire._one !== one) wire.style.setProperty('--one', wire._one = one); if (wire._two !== two) wire.style.setProperty('--two', wire._two = two);
-      if (wire._ring !== cardLit) wire.style.setProperty('--ring', `rgba(245,242,234,${wire._ring = cardLit})`);
-
-      // typed, then sent
-      const n = Math.floor(unit((t - T.type) / 1.9) * SAID.length), typing = t >= T.type && t < T.send;
-      text(typed, typing && n ? SAID.slice(0, n) : HINT); style(typed, { color: typing && n ? '#f7f5ef' : '', opacity: r2(t < T.send ? 1 : ramp(t, T.send, .4)) });
-      rise(ask, ramp(t, T.send + .05, .5), 22);
-
-      // the approval travels along the line
-      const going = t >= T.signal && t < T.signal + .6, go = going ? inOut((t - T.signal) / .6) : 0, path = going ? side ? wire.offsetWidth : wire.offsetHeight : 0;
-      style(signal, { opacity: going ? 1 : 0, [side ? 'left' : 'top']: r2(go * path - 4) + 'px' });
-
-      // the three checks
-      rise(work, ramp(t, T.work + .2, .5));
-      items.forEach((it, i) => {
-        const run = t >= T.run[i], ok = ramp(t, T.check[i], .35, inOut);
-        style(it.li, { color: run ? '' : '#77777b' }); style(it.count, { opacity: r2(ok) });
-        style(it.spin, { opacity: r2(1 - ok), transform: run ? `rotate(${Math.round((t - T.run[i]) * 400)}deg)` : 'none' }); style(it.arc, { opacity: run ? 1 : 0 });
-        style(it.path, { strokeDashoffset: 1 - ok, visibility: ok ? 'visible' : 'hidden' });
-      });
-      text(tally, T.check.filter(a => t >= a).length + ' of 3');
-
-      // the answer, word by word
-      style(reply, { opacity: r2(ramp(t, T.think + .15, .4)) });
-      style(wait, { opacity: r2(1 - ramp(t, T.say - .15, .15)), visibility: t < T.say ? 'visible' : 'hidden' });
-      [...wait.children].forEach((d, i) => style(d, { opacity: r2(.62 + .38 * Math.cos((t - T.think) * 6.3 - i * .95)) }));
-      words.forEach((list, k) => list.forEach((w, i) => style(w, { opacity: r2(ramp(t, [T.say, T.say2, T.say2 + words[1].length * .04][k] + i * .04, .3)) })));
-      rise(btns, ramp(t, T.back + .2, .5)); text(yes, t > T.press ? 'Approved' : 'Approve'); yes.disabled = t < T.back + .5 || t > T.press; btns.classList.toggle('waits', t >= T.press - .1 && t <= T.press);
-
-      // the dial
-      const moved = ramp(t, T.move, .5, inOut);
-      style(total, { opacity: r2(ramp(t, T.move + .2, .4)) });
-      const face = (e, p) => style(e, { opacity: r2(p), transform: p === 1 ? 'none' : `scale(${r2(mix(.95, 1, p))})` });
-      face(now, ramp(t, T.lines - .2, .4) * (1 - ramp(t, T.move - .05, .25))); face(plus, ramp(t, T.move + .12, .4) * (1 - ramp(t, T.set - .05, .25))); face(set, ramp(t, T.set + .12, .4));
-      ticks.forEach((r, i) => {
-        const grown = ramp(t, T.lines + i * .006, .45, back), used = i < A ? 1 : 0, longer = i >= A && i < A + M ? ramp(t, T.move + .1 + (i - A) * .022, .4, back) : 0, rest = longer ? ramp(t, T.set + (i - A) * .01, .4) : 0;
-        let c = longer ? blend(blend(GREY, more[i], unit(longer)), full[i], rest) : blend(GREY, full[i], used);
-        const h = r2(Math.max(0, 34 * grown * (1 + .32 * longer * (1 - rest)))), fill = css(c);
-        if (r._h !== h) { r._h = h; r.setAttribute('height', h); r.setAttribute('y', r2(-121 - h / 2)); } if (r._c !== fill) { r._c = fill; r.setAttribute('fill', fill); }
-      });
-      const added = Math.round(M * unit((t - T.move - .1) / (M * .022)));
-      rows.forEach((r, i) => {
-        style(r.old, { color: css(blend([27, 27, 25], [141, 139, 131], moved)) });
-        style(r.fresh, { opacity: r2(moved), width: r2(r.w * moved) + 'px', marginLeft: r2(-10 * (1 - moved)) + 'px' }); text(r.value, '$' + (i ? 70 - added : 60 + added));
-      });
-    }
-    fit();
-    const p = player('goal', stage.parentNode, frame, {
-      start: .2, stop: .05, end: T.end, // the headline is on screen
-      // so nothing is missed: a few letters in, typing waits until the chat is on screen, and on a phone the budget (below the chat) waits too
-      wait: (t, step) => {
-        if (t < T.press && t + step >= T.press && !approved) { if (t !== T.press - .001) { p.t = T.press - .001; frame(p.t); } return true; }
-        // scrolled past the chat on a phone: the rest of it runs in half a second, so the budget is never an empty space
-        if (innerWidth <= 1140 && t < T.card && chat.getBoundingClientRect().top < -.2 * tall.chat[5]) { p.t = Math.min(T.card, t + step * T.card / .5); return false; }
-        const at = [[T.type + .3, chat, .75], [T.hand, card, .45]].find(([at]) => t < at && t + step >= at); if (!at) return false;
-        const b = at[1].getBoundingClientRect(); return b.top + b.height * at[2] > innerHeight;
-      },
-      again: () => { approved = false; fit(); },
-      finish() { stage.classList.remove('live'); stage.style.minHeight = ''; [chat, card].forEach(e => { e.style.height = ''; }); rows.forEach(r => { r.fresh.style.width = ''; }); },
-    });
-    yes.addEventListener('click', () => { approved = true; p.t = Math.max(p.t, T.press - .001); if (PHONE) card.scrollIntoView({ behavior: 'smooth', block: 'center' }); });
-    const refit = () => { if (p.done) return; fit(); frame(p.t); };
-    new ResizeObserver(() => { if (stage.clientWidth !== size) refit(); }).observe(stage); document.fonts.ready.then(refit);
   }
 
   /* ---------- tools grid: icons near the mouse lean towards it, like a weak magnet. The boxes never move.

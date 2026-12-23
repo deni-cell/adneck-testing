@@ -1,9 +1,9 @@
 /* "Ask once and the ad work gets done."
    One clock runs everything. The first question is typed and the icons pop out once. After that a change of tab is one step,
    on its own or on a click: the next question is simply there, and the picture starts at once.
-   One orange line runs through all six: it bends from left to right out of the old picture into the new one, while the old
+   One orange line runs through all four: it bends from left to right out of the old picture into the new one, while the old
    picture clears from left to right. So the stage is never empty, and the lit tab always matches the picture.
-   All times are in seconds. Change the numbers here to change the pace of all six tabs at once. */
+   All times are in seconds. Change the numbers here to change the pace of all four tabs at once. */
 const TIME = {
   tab: 7.5,       // length of every tab, and of the orange line above it
   type: .35,      // the first message starts typing
@@ -219,103 +219,6 @@ Promise.all([...document.querySelectorAll('link[rel=stylesheet]')].map(l => l.sh
     const y = small ? low(H) : H - 48; tl.fade(d.axis('Today', pad, y), .2); tl.fade(d.axis('From tomorrow', R, y, 'r'), 1.4, .5);
   }
 
-  /* ---------- 5 Learning: results stream in and become three lessons, then forty ---------- */
-  function learning(tl, d, W, H, small) {
-    let seed = 77; const rnd = () => ((seed = Math.imul(seed ^ seed >>> 15, 2246822519) + 1 | 0) >>> 0) / 4294967296;
-    const phone = H < 400, K = phone ? [46, 126, 206] : small ? [86, 206, 326] : [92, 206, 320], tiny = W < 345, kx = tiny ? 38 : small ? 64 : W * 520 / 1294, u = kx / 520, ex = small ? W - 36 : W - 214, ey = phone ? 270 : small ? 440 : 206, n = 45, deep = phone ? 280 : small ? 400 : 392;
-    let threads = '', dots = ''; const wires = [], rides = [];
-    for (let i = 0; i < n; i++) {
-      const y = 8 + i * deep / (n - 1), b = Math.min(2, Math.floor(i / 15)), j = i % 7 == 3 ? (b + 1) % 3 : i % 11 == 5 ? (b + 2) % 3 : b, o = r1(.35 + rnd() * .5), c1 = (200 + rnd() * 80) * u, c2 = 340 * u;
-      threads += '<path pathLength="1" stroke-dasharray="1 1.1"/>'; wires.push({ y, j, o, c1, c2, near: j == b });
-      for (let q = 0; q < 2; q++) { const t = .05 + rnd() * .5; if (rnd() < .62) { dots += `<circle r="${r1((1.8 + rnd() * 1.2) * (small ? .7 : 1))}" fill="#8d8d91"/>`; rides.push([i, t]); } }
-    }
-    /* The web: two wires shoot to each point and light its dot, then small bundles follow in uneven waves and the wires that cross over come last.
-       A wire flies in bright and slack, snaps tight when it lands, and cools down to grey. */
-    const lit = [0, .17, .36], land = [];
-    for (const j of [0, 1, 2]) {
-      const go = (w, at, hot = 0) => Object.assign(w, { at, hot, len: (hot ? .4 : .44 + rnd() * .16) + Math.abs(w.y - K[j]) / deep * .4, slack: (12 + rnd() * 20) * (w.y < deep / 2 ? 1 : -1) * Math.max(u, .3) });
-      const near = wires.filter(w => w.near && w.j == j), [a] = near.splice(9, 1), [b] = near.splice(3, 1), runs = [];
-      go(a, lit[j], 1); go(b, lit[j] + .07, 1); land.push(lit[j] + a.len * .88);
-      while (near.length) runs.push(near.splice(0, 2 + Math.floor(rnd() * 3)));
-      for (let k = 0; runs.length; k++) { const at = lit[j] + .26 + k * .17 + rnd() * .06; runs.splice(Math.floor(rnd() * runs.length), 1)[0].forEach((w, q) => go(w, at + q * .04)); }
-      wires.filter(w => !w.near && w.j == j).forEach((w, q) => go(w, lit[j] + .62 + q * .13));
-    }
-    const web = [...d.svg(threads).querySelectorAll('path')], specks = [...d.svg(dots).querySelectorAll('circle')], last = Math.max(...wires.map(w => w.at + w.len)) + .9;
-    const HOT = [[214, 211, 204], [255, 99, 54]], COLD = [91, 91, 97];
-    tl.add(0, last, p => {
-      const t = p * last;
-      wires.forEach((w, i) => {
-        const go = unit((t - w.at) / w.len), since = unit((t - w.at - w.len) / .9), done = since === 1 ? 2 : go ? 1 : 0;
-        if (done === w.done && done !== 1) return;
-        w.done = done; w.head = go * go * (3 - 2 * go);
-        const pull = w.slack * (1 - since) ** 3 * Math.cos(since * 13), heat = (1 - since) ** 2, hot = HOT[w.hot];
-        w.y1 = w.y + pull; w.y2 = K[w.j] - pull * .7;
-        web[i].style.visibility = go ? '' : 'hidden';
-        web[i].setAttribute('d', `M0 ${r1(w.y)}C${r1(w.c1)} ${r1(w.y1)} ${r1(w.c2)} ${r1(w.y2)} ${r1(kx)} ${K[w.j]}`);
-        web[i].setAttribute('stroke-dashoffset', 1 - w.head);
-        web[i].setAttribute('stroke', `rgb(${COLD.map((c, k) => Math.round(mix(c, hot[k], heat)))})`);
-        web[i].setAttribute('stroke-opacity', mix(w.o, .95, heat));
-      });
-      specks.forEach((s, i) => {
-        const w = wires[rides[i][0]], x = Math.min(w.head * .62, rides[i][1] * E.out(unit((t - w.at) / 1.5))), v = 1 - x;
-        s.setAttribute('cx', r1(3 * v * v * x * w.c1 + 3 * v * x * x * w.c2 + x ** 3 * kx)); s.setAttribute('cy', r1(v ** 3 * w.y + 3 * v * v * x * w.y1 + 3 * v * x * x * w.y2 + x ** 3 * K[w.j]));
-        s.style.opacity = unit(w.head * 4);
-      });
-    }, E.line);
-    const turn = Math.max(mix(kx, ex, .535), kx + 284), bend = k => `H${r1(turn)}C${r1(mix(turn, ex, .54))} ${k} ${r1(mix(turn, ex, .46))} ${ey} ${ex} ${ey}`;
-    const end = small ? `H${ex - 16}a16 16 0 0 1 16 16V${ey}` : null;
-    const lines = d.svg(K.map(k => `<path d="M${r1(kx)} ${k}${end || bend(k)}" stroke="${ORANGE}" stroke-width="2.2"/>`).join('')).querySelectorAll('path');
-    ink(tl, spread(along(lines[1])), q => .3 + .5 * q, { over: land[1] + 1.2, els: [lines[1]] });
-    const rings = d.svg(K.map(k => `<circle cx="${r1(kx)}" cy="${k}" stroke="${ORANGE}"/>`).join('')).querySelectorAll('circle'), sum = land[0] + 1; // the first line reaches the forty
-    [['Studio shots get returned more', '250 orders matched to ads'], ['Evening offers fill quiet nights', '11 weeks of bookings'], ['People who search are ready to book', '37 booked visits']].forEach(([a, b], i) => {
-      const at = land[i];
-      tl.pop(d.dot(kx, K[i]), at, 0, .28); tl.draw(lines[i], at + .06, 1.1);
-      tl.add(at + .07, .6, p => { const r = rings[i]; r.setAttribute('r', mix(6, small ? 15 : 24, p)); r.style.opacity = p ? .8 * (1 - p) : 0; });
-      tl.rise(d.text(a, kx + 2, K[i] - 38, tiny ? { s: 14 } : W < 385 ? { s: 14.5 } : {}), at + .12, 0, -8); tl.rise(d.sub(b, kx + 2, K[i] + 11), at + .22, 0, -8);
-    });
-    tl.pop(d.dot(ex, ey), sum, 0, .28);
-    const forty = small ? d.big('40', ex - 22, phone ? 234 : 388, phone ? 56 : 72, { ls: -4, a: 'r' }) : d.big('40', ex + 32, 154, 96, { ls: -4 });
-    const label = small ? d.sub('lessons remembered', ex - 22, phone ? 294 : 466, { a: 'r' }) : d.sub('lessons remembered', ex + 36, 258);
-    tl.fade(forty, sum, .3); tl.count(forty, sum, 1.1, 0, 40, v => v, E.out); tl.rise(label, sum + .25, 8);
-    const y = small ? low(H) : H - 48, pad = small ? 20 : 47;
-    if (W > 344) { tl.fade(d.axis('Your ads and results', pad, y), .2); if (!small) tl.fade(d.axis('What they mean', kx, y), land[0]); tl.fade(d.axis('What the next ad starts with', W - pad, y, 'r'), sum + .25); }
-  }
-
-  /* ---------- 6 Your limits: spend climbs, meets the cap, and asks ---------- */
-  function limits(tl, d, W, H, small) {
-    const phone = H < 400, cap = phone ? 104 : 150, pad = small ? 20 : 47, hx = r1(W * (small ? .36 : 712 / 1294)), base = small ? H - 150 : 352, floor = phone ? H - 36 : small ? H - 60 : 400, u = hx / 712, sweep = 1.9, from = .55;
-    const X = v => r1(v * u), Y = v => r1(cap + (v - 150) * (base - cap) / 202);
-    const when = x => from + sweep * sweepTime(x);
-    d.columns(tl, when, ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun']).forEach((n, i) => tl.fade(n, when((i + .2) / 7), .5));
-    let h = ''; for (let x = -160; x < W; x += 12) h += `M${x} ${cap}L${x + 150} 0`;
-    const past = d.svg(`<defs><linearGradient id="hf" x1="0" y1="0" x2="0" y2="${cap}" gradientUnits="userSpaceOnUse"><stop stop-color="#3a3a3e" stop-opacity="0"/><stop offset="1" stop-color="#3a3a3e"/></linearGradient></defs><path d="${h}" stroke="url(#hf)"/>`), line = d.svg(`<path d="M0 ${cap}H${W}" stroke="#8d8d91"/>`);
-    const curve = `M0 ${base}C${X(150)} ${Y(330)} ${X(200)} ${Y(322)} ${X(300)} ${Y(296)}C${X(440)} ${Y(260)} ${X(520)} ${cap} ${hx} ${cap}H${W}`;
-    const spend = d.svg(`<defs><linearGradient id="lf" x1="0" y1="${cap}" x2="0" y2="${floor}" gradientUnits="userSpaceOnUse"><stop stop-color="${ORANGE}" stop-opacity=".2"/><stop offset="1" stop-color="${ORANGE}" stop-opacity="0"/></linearGradient></defs><path d="${curve}V${floor}H0Z" fill="url(#lf)"/><path d="${curve}" stroke="${ORANGE}" stroke-width="2.2"/>`);
-    const wide = small ? W - hx - 30 : 298 * W / 1294, top = phone ? 34 : small ? 52 : 40, tip = phone ? 130 : 206;
-    const free = d.svg(`<path d="M${hx} ${cap}C${r1(hx + wide * .36)} ${cap} ${r1(hx + wide * .63)} ${phone ? 46 : 70} ${r1(hx + wide)} ${top}" stroke="${DOT}" stroke-width="1.6" stroke-dasharray="2 7" stroke-linecap="round"/>`);
-    const without = small ? d.sub('$140 without a cap', W - 16, phone ? 8 : 24, { a: 'r' }) : d.sub('$140 without a cap', hx + wide + 12, 24);
-    const amount = d.big('$120', pad, phone ? 42 : small ? 82 : 66, small ? 48 : 64), daily = small ? d.sub('your daily cap', pad, phone ? 22 : 60) : d.sub('your daily cap', pad + 135, 112);
-    const stem = d.stem(hx, cap + 8, tip), dot = d.dot(hx, cap), tile = d.tile('google', hx - 23, tip), tx = small ? hx - 23 : hx + 37, ty = phone ? 182 : small ? 260 : 207;
-    const ask = d.pair('Search could use $140 a day', 'It stops here and asks you first', tx, ty), bx = tx, by = phone ? 236 : small ? 316 : 266;
-    const yes = document.createElement('button'); yes.type = 'button'; yes.tabIndex = -1; yes.className = 'mini orange'; yes.style.cssText = `left:${bx}px;top:${by}px`; d.put(yes);
-    const [say, note] = [ask.firstChild, ask.querySelector('.s2')], dots = free.querySelector('path'), set = ok => {
-      yes.textContent = ok ? 'Approved' : 'Approve'; yes.disabled = ok; note.textContent = ok ? 'Done. $140 a day from tomorrow' : 'It stops here and asks you first'; without.textContent = ok ? '$140 from tomorrow' : '$140 without a cap';
-      dots.setAttribute('stroke', ok ? ORANGE : DOT); dots.setAttribute('stroke-width', ok ? 2.2 : 1.6); dots.setAttribute('stroke-dasharray', ok ? 'none' : '2 7');
-    };
-    set(false); tl.reset = () => set(false);
-    yes.addEventListener('click', () => { set(true); hold = false; t = Math.min(t, TIME.tab - 2.7); }); // time to see what it did
-    yes.addEventListener('pointerenter', e => { hold = e.pointerType === 'mouse'; }); yes.addEventListener('pointerleave', () => { hold = false; });
-    ink(tl, spread(along(spend.querySelector('[stroke]'))), q => from + pace(sweep, q), { over: from + sweep + .2, els: [spend.querySelector('[stroke]')] });
-    const begin = d.pair(W < 345 ? '$105' : '$105 a day', phone ? 'Google' : 'Google Search', pad, small ? base + 16 : 268);
-    tl.reveal(line, .1, .9, E.inOut); tl.fade(past, .35, .6); tl.rise(amount, .3); tl.rise(daily, .42);
-    tl.reveal(spend, from, sweep); tl.rise(begin, from + .15, 8);
-    const hit = from + sweep * sweepTime(hx / W);
-    tl.pop(dot, hit - .05, 0, .4);
-    tl.add(hit + .05, .8, p => { free.style.clipPath = p === 1 ? 'none' : `inset(-30px ${W - hx - wide * p}px -30px 0)`; free.style.visibility = p ? '' : 'hidden'; });
-    tl.rise(without, hit + .6, 0, -8);
-    tl.grow(stem, hit + .1); tl.pop(tile, hit + .25); tl.rise(ask, hit + .38, small ? 8 : 0, small ? 0 : -8); tl.pop(yes, hit + .6, .8);
-  }
-
   /* ---------- the message ---------- */
   let typing = { shift: 0, x: [] };
   const done = document.createElement('span'), caret = document.createElement('i'), rest = document.createElement('span');
@@ -371,9 +274,9 @@ Promise.all([...document.querySelectorAll('link[rel=stylesheet]')].map(l => l.sh
   }
 
   /* ---------- tabs and clock ---------- */
-  const SAY = ['What changed in my ads this week?', 'Why is my rival’s ad working?', 'Make me an ad that beats it.', 'Where should my budget go?', 'What have we learned so far?', 'Can you spend more on search?'];
+  const SAY = ['What changed in my ads this week?', 'Why is my rival’s ad working?', 'Make me an ad that beats it.', 'Where should my budget go?'];
   const ALT = ['A rival’s free first visit ad has run for 47 days while seven others stopped. Nobody nearby offers evenings.', 'Over a week your new Open till 8 ad passes your competitor’s Free first visit ad on Wednesday and ends with twice its bookings.', 'From tomorrow $45 a day moves from Instagram to Google Search, which goes from $60 to $105.', 'Results from your ads become three lessons, then 40 lessons remembered.', 'Google Search spend climbs from $105 to your $120 daily cap, then stops and asks you first.'];
-  const pictures = [week, ...[rivals, ads, budget, learning, limits].map((make, i) => { const e = el('show', ''); e.setAttribute('role', 'img'); e.setAttribute('aria-label', ALT[i]); e.make = make; shows.append(e); return e; })];
+  const pictures = [week, ...[rivals, ads, budget].map((make, i) => { const e = el('show', ''); e.setAttribute('role', 'img'); e.setAttribute('aria-label', ALT[i]); e.make = make; shows.append(e); return e; })];
   const still = matchMedia('(prefers-reduced-motion: reduce)');
   let lines = [], cur = 0, t = 0, at = 0, said = null, playing = false, last = 0, raf = 0, size = '', hold = false;
   // the picture's own clock. `said` is empty while the first question is typed
