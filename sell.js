@@ -2,9 +2,8 @@
    1 "Your best ad might be your worst."   what the ad networks claim, and what was really sold
    2 "Your AI forgets. Adneck doesn't."     the brain: one for each client, with what it has learned
    3 "It can't spend a dollar without you." the approval, with a fingerprint
-   4 "Your page broke on Friday."           what a weekend costs when nobody looks
-   5 "An agency costs $750 a month."        three stacks of coins
-   Everything drawn here is made of the dots of dots.js. Nothing locks the page, and every picture can be understood while it stands still. */
+   4 "An agency costs $750 a month."        three stacks of coins
+   The weekend ("Your page broke on Friday.") is in night.js. Everything drawn here is made of the dots of dots.js. Nothing locks the page, and every picture can be understood while it stands still. */
 {
   const calm = matchMedia('(prefers-reduced-motion: reduce)').matches, ease = p => p < .5 ? 4 * p ** 3 : 1 - (2 - 2 * p) ** 3 / 2, unit = v => Math.max(0, Math.min(1, v));
   const seen = (el, share, come, go) => { new IntersectionObserver(e => { if (e.at(-1).isIntersecting) come(); }, { threshold: share }).observe(el); if (go) new IntersectionObserver(e => { if (!e.at(-1).isIntersecting) go(); }).observe(el); };
@@ -82,18 +81,7 @@
     press.addEventListener('click', () => { if (!to) show(true); }); undo.addEventListener('click', () => { show(false); press.focus({ preventScroll: true }); });
   }
 
-  /* ---------- 4 one weekend: the page breaks on Friday at five. Every column is a piece of the weekend, its height the money that is gone ---------- */
-  {
-    const GO = 5200, HOURS = 64, DAY = ['Fri', 'Sat', 'Sun', 'Mon'], root = document.querySelector('.watch12'), chart = root.querySelector('.burn12'), pic = chart.querySelector('canvas'), clock = chart.querySelector('.now12'), lost = chart.querySelector('.late12 b'); let t0 = 0, p = calm ? 1 : 0, id = 0;
-    const field = DOTS.make(pic, { cell: 9, uniforms: { p: 0, half_: [600, 153] }, scene: `
-      vec4 dot(vec2 at) { if (abs(at.x) > half_.x - 4.4 || abs(at.y) > half_.y - 4.4) return vec4(0.); vec2 size = half_ * 2., q = vec2(at.x / size.x + .5, .5 - at.y / size.y); if (q.x > p) return vec4(vec3(.24), .16 * step(q.y, .035)); float top = .03 + q.x * .94, in_ = smoothstep(top + .02, top - .03, q.y); if (in_ <= 0.) return vec4(vec3(.24), 0.);
-        float early = step(q.x, .034), near = exp(-(p - q.x) * 26.) * step(p, .999); vec3 c = mix(mix(vec3(.30, .30, .31), vec3(.62, .60, .57), q.x * .7 + q.y * .5), KILN, early); return vec4(mix(c, vec3(.97, .95, .91), near * (1. - early)), in_ * mix(.42, .80, max(early, near * .8 + q.x * .35))); }` });
-    const put = () => { if (field) { field.values.p = p; field.values.half_ = [pic.clientWidth / 2, pic.clientHeight / 2]; field.draw(0); } const h = Math.floor(p * HOURS), at = 17 + h, d = DAY[Math.floor(at / 24)], n = at % 24; clock.textContent = `${d} ${n % 12 || 12} ${n < 12 ? 'am' : 'pm'}`; clock.style.setProperty('--p', p); lost.textContent = '$' + Math.round(p * 160); chart.classList.toggle('told12', p > .03); chart.classList.toggle('over12', p === 1); };
-    const step = now => { id = 0; const u = unit((now - t0) / GO); p = u < .12 ? u / .12 * .034 : .034 + (1 - .034) * ease((u - .12) / .88) ; put(); if (u < 1) id = requestAnimationFrame(step); };
-    put(); field?.then_(put); new ResizeObserver(() => requestAnimationFrame(put)).observe(chart); if (!calm) seen(chart, .6, () => { if (!id && p === 0) { t0 = performance.now() + 500; id = requestAnimationFrame(step); } }, () => { cancelAnimationFrame(id); id = 0; p = 0; put(); });
-  }
-
-  /* ---------- 5 three stacks of coins, one coin is $50, so Adneck's is a thin one ---------- */
+  /* ---------- 4 three stacks of coins, one coin is $50, so Adneck's is a thin one ---------- */
   {
     const COINS = [15, 11, 1], THICK = [1, .982, .58], root = document.querySelector('.cost12'), pic = root.querySelector('canvas'); let up = calm ? 1 : 0, on = calm;
     const coins = DOTS.make(pic, { cell: 4, uniforms: { tall: [0, 0, 0], thick: [24, 24, 14], wide: 90, gap: 360, floor_: 150 }, scene: `

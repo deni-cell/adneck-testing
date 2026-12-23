@@ -16,8 +16,8 @@ Every section gives one more reason to buy, the strongest first. The page has on
 4. "Your best ad might be your worst.": ads judged by the orders you kept
 5. Four tabs: ask once and it gets done
 6. "Your AI forgets. Adneck doesn't.": the brain, one for each client
-7. "It can't spend a dollar without you.": the approval
-8. "Your page broke on Friday. You'd find out on Monday.": the hourly check
+7. "Your page broke on Friday. You'd find out on Monday.": the hourly check, one weekend under the stars, then the sun comes up
+8. "It can't spend a dollar without you.": the approval, in the light part. Then the sun goes down again
 9. 140+ apps
 10. Set up in five minutes
 11. "An agency costs $750 a month. This costs $29."
@@ -29,7 +29,8 @@ Every section gives one more reason to buy, the strongest first. The page has on
 - `dots.js`: draws a grid of dots (WebGL 2). The other scripts give it a scene. Nothing runs while it is off the screen.
 - `loop.js`: the opening. The Adneck mark as a tube of dots, the light runs from your AI through the mark to the ad platforms.
 - `yours.js`: what somebody types in "What do you sell?" becomes the headline of the ring and is already in the last field of the page.
-- `sell.js`, `sell.css`: the five sections 4, 6, 7, 8 and 11. All their classes end in `12`. The lessons of the brain are in `CLIENTS`, their places in `SPOT`. One coin is $50.
+- `night.js`: section 7. The hours and the lost money follow the scroll (`STOPS`). Outside the sun the number is $160, inside it $2. Also the sunset after the approval. Its classes end in `13`, its styles are at the end of `sell.css`.
+- `sell.js`, `sell.css`: the sections 4, 6, 8 and 11. All their classes end in `12`. The lessons of the brain are in `CLIENTS`, their places in `SPOT`. One coin is $50.
 - `share.js`: the switch under the plans. The size of the reward is not decided yet, so it is not shown.
 - `rail.js`: the menu that comes back when you scroll up.
 - `new.css`: comes after `styles.css` and only adds to it.
