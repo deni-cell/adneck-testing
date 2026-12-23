@@ -1,7 +1,8 @@
 /* "Ads for whatever you sell": all the ads stand in one ring close round the headline, everywhere the same distance from the words. The nearest one is the largest, each one after it a little smaller.
    They are there before the section arrives and only float. Once it fills the screen, every bit of scroll turns the ring and the next ad leaves it: out to the right, growing a little as it comes towards you, and gone.
    The last three do not leave. When they are alone they sink with the page into the conversation of the next section (chat.js). Whatever part of an ad is inside the panel turns into a field of dots, so they arrive hidden.
-   That section stays on the screen for the three steps of the conversation. First the dots turn into the finished ads, one after another. It runs by itself, scrolling makes it faster. Ads that Adneck sends later (chat.js) come out of the same dots, further down in the conversation.
+   There the dots turn into the finished ads by themselves, one after another. Ads that Adneck sends later (chat.js) come out of the same dots, further down in the conversation. The page scrolls on as usual meanwhile.
+   Scrolling back up runs it all backwards: the thread goes to its beginning, the ads turn into dots and fly back to the ring.
    Every ad stays upright all the way. An ad on the ring glows only while the mouse is on it, and the glow fades slowly, so it leaves a trail.
    All of it is drawn on one see-through canvas that lies over both sections, so the ads can cross the grid lines. With reduced motion, or without WebGL 2, it is a still picture. */
 const FLY = {
@@ -17,16 +18,17 @@ const FLY = {
   leave: 1.6,      // how long an ad takes to leave, in ads: more than 1 and the next one starts before it is gone
   nearer: .35,     // how much it grows on the way out
   warm: .09, cool: .7, // seconds for the glow to come, and to go
-  scan: 3.3,       // seconds until all three ads are shown, when nobody scrolls. Scrolling shows them sooner
+  scan: 2.3,       // seconds until all three ads are shown
+  round8: 10,      // how round the corners of an ad are once it is in the conversation, as in styles.css (8 on phones)
 };
 const unit = v => v < 0 ? 0 : v > 1 ? 1 : v, mix = (a, b, p) => a + (b - a) * p, smooth = p => p * p * (3 - 2 * p), glide = p => p * p * p * (p * (p * 6 - 15) + 10), DEG = Math.PI / 180;
 
 Promise.all([...document.querySelectorAll('link[rel=stylesheet]')].map(l => l.sheet || new Promise(done => { l.addEventListener('load', done); l.addEventListener('error', done); }))).then(() => {
   const section = document.querySelector('.fly'), run = section.querySelector('.run'), pin = section.querySelector('.pin'), list = [...section.querySelectorAll('.sheets img')], words = section.querySelector('.words'), canvas = document.createElement('canvas');
   const still = matchMedia('(prefers-reduced-motion: reduce), (max-height: 479px)'); still.addEventListener('change', () => location.reload());
-  const N = list.length, jobs = document.querySelector('.jobs'), panel = jobs.querySelector('.panel'), stage = jobs.querySelector('.hold'), inner = jobs.querySelector('.inner'), slots = [...jobs.querySelectorAll('[data-b="m-0"] .slot')], chat = window.adneckChat;
-  const gl = canvas.getContext('webgl2', { alpha: true, antialias: false, premultipliedAlpha: true, powerPreference: 'high-performance' });
-  if (!gl) { section.classList.add('plain'); return; } if (!still.matches) jobs.classList.add('wait');
+  const N = list.length, jobs = document.querySelector('.jobs'), panel = jobs.querySelector('.panel'), stage = jobs.querySelector('.hold'), slots = [...jobs.querySelectorAll('[data-b="m-0"] .slot')], chat = window.adneckChat;
+  let gl = null; // from the graphics card only once the opening is on the screen
+  if (DOTS.none ??= !window.WebGL2RenderingContext) { section.classList.add('plain'); return; } if (!still.matches) jobs.classList.add('wait');
   const air = document.createElement('div'); air.className = 'air'; air.setAttribute('aria-hidden', 'true'); air.append(canvas); if (still.matches) pin.append(air); else section.parentElement.prepend(air); section.classList.add('live'); // it scrolls with the page until the section fills the screen, then it stays, so the ads never trail behind the words
 
   /* ---------- one ad: a flat, upright picture, and behind it a soft shadow and the glow ---------- */
@@ -37,7 +39,7 @@ Promise.all([...document.querySelectorAll('link[rel=stylesheet]')].map(l => l.sh
     in vec2 g; uniform vec2 size, stage, at; uniform float pad; out vec2 q;
     void main() { q = g * (size + pad * 2.); vec2 p = (q + at) / stage * 2.; gl_Position = vec4(p.x, -p.y, 0., 1.); }`));
   gl.attachShader(prog, shader(gl.FRAGMENT_SHADER, `
-    in vec2 q; uniform sampler2D ad; uniform vec2 size, lamp; uniform float pad, px, fade, soft, back, show, glow, veil, edge, band, open, time; uniform vec3 from; out vec4 color; // everything in pixels of the page, q from the middle of the ad
+    in vec2 q; uniform sampler2D ad; uniform vec2 size, lamp; uniform float pad, px, fade, soft, back, show, glow, veil, bend, edge, band, open, time; uniform vec3 from; out vec4 color; // everything in pixels of the page, q from the middle of the ad
     const vec3 KILN = vec3(1., .39, .21); const vec2 CELLS = vec2(45., 80.);
     float order(vec2 c) { ivec2 i = ivec2(c) & 7; int v = 0, x = i.x ^ i.y, y = i.y; for (int k = 0; k < 3; k++) { v = v << 2 | ((x >> k & 1) << 1 | (y >> k & 1)); } return (float(v) + .5) / 64.; } // the woven order in which the dots change
     vec3 dots() { // hidden: a slow field of dots. Then each dot takes the colour of the ad, grows into a square, and the square becomes the picture
@@ -55,14 +57,14 @@ Promise.all([...document.querySelectorAll('link[rel=stylesheet]')].map(l => l.sh
         h *= (1. - smoothstep(pad * .6, pad, o)) * near; color = vec4(KILN * h, max(a * a * .56, h * .3)) * show; return; }
       vec3 c = veil > 0. ? dots() : texture(ad, q / size + .5, soft).rgb; c += (c * .9 + .06) * KILN * near * .2; c = mix(c, vec3(.0745, .0745, .0784), fade * (1. - glow * .7));
       float in_ = min(-e.x, -e.y); c = mix(c, vec3(1., .64, .48), (1. - smoothstep(1., 2., in_)) * near);
-      vec2 cover = clamp(-e / px + .5, 0., 1.); color = vec4(c, 1.) * show * cover.x * cover.y; }`)); // px: one pixel of the screen, so the edges stay smooth while an ad floats
+      vec2 cover = clamp(-e / px + .5, 0., 1.), v = e + bend; float all = bend > .5 ? clamp(.5 - (length(max(v, 0.)) + min(max(v.x, v.y), 0.) - bend) / px, 0., 1.) : cover.x * cover.y; color = vec4(c, 1.) * show * all; }`)); // px: one pixel of the screen, so the edges stay smooth while an ad floats
   gl.linkProgram(prog); gl.useProgram(prog);
-  U = Object.fromEntries(['size', 'stage', 'at', 'pad', 'px', 'fade', 'soft', 'back', 'show', 'lamp', 'glow', 'veil', 'edge', 'band', 'open', 'time', 'from'].map(n => [n, gl.getUniformLocation(prog, n)]));
+  U = Object.fromEntries(['size', 'stage', 'at', 'pad', 'px', 'fade', 'soft', 'back', 'show', 'lamp', 'glow', 'veil', 'bend', 'edge', 'band', 'open', 'time', 'from'].map(n => [n, gl.getUniformLocation(prog, n)]));
   gl.bindBuffer(gl.ARRAY_BUFFER, gl.createBuffer()); gl.bufferData(gl.ARRAY_BUFFER, new Float32Array([-.5, -.5, .5, -.5, -.5, .5, .5, .5]), gl.STATIC_DRAW);
   const g = gl.getAttribLocation(prog, 'g'); gl.enableVertexAttribArray(g); gl.vertexAttribPointer(g, 2, gl.FLOAT, false, 0, 0); gl.enable(gl.BLEND); gl.blendFunc(gl.ONE, gl.ONE_MINUS_SRC_ALPHA);
   sharp = gl.getExtension('EXT_texture_filter_anisotropic');
   }
-  build();
+  let built = false; const prepare = () => { if (built) return; built = true; gl = canvas.getContext('webgl2', { alpha: true, antialias: false, premultipliedAlpha: true, powerPreference: 'high-performance' }); build(); gl.viewport(0, 0, canvas.width, canvas.height); }; DOTS.after(prepare);
 
   const tags = document.createElement('div'); tags.className = 'tags'; air.append(tags);
   const ads = list.map((img, i) => ({ img, slot: slots.findIndex(x => x.dataset.ad === img.dataset.ad), tag: (() => { const t = document.createElement('p'); t.innerHTML = `<b>${img.dataset.what}</b>`; tags.append(t); return t; })(), tex: null, seen: 0, beat: i * 2.4, heat: 0, open: 0, back: 1, home: false, show: 0, lamp: [0, 0] }));
@@ -70,7 +72,7 @@ Promise.all([...document.querySelectorAll('link[rel=stylesheet]')].map(l => l.sh
   const tex = {}, middle = [[.67, .345, 0], [.5, .715, 0], [.505, .2, 0]].map(([x, y]) => [x, y, Math.hypot(Math.max(x, 1 - x) * 9, Math.max(y, 1 - y) * 16)]); for (const a of ads) if (a.slot >= 0) a.from = middle[a.slot];
   let loading = false;
   async function load() { // one after another, so no single frame has to take in two pictures
-    if (loading) return; loading = true; for (const i of panel.querySelectorAll('img')) { i.loading = 'eager'; i.decode().catch(() => {}); }
+    if (loading) return; loading = true; prepare(); for (const i of panel.querySelectorAll('img')) { i.loading = 'eager'; i.decode().catch(() => {}); }
     const more = still.matches ? [] : chat.later.map(([n]) => ({ name: n, get img() { return chat.picture(n); } })); // the ads the conversation shows later
     for (const a of [...ads, ...more]) {
       try {
@@ -86,7 +88,7 @@ Promise.all([...document.querySelectorAll('link[rel=stylesheet]')].map(l => l.sh
 
   /* ---------- the way ---------- */
   /* The ring is a rounded oval. f is how far round an ad is: 0 is where the ads leave it (low on the right, on phones under the words), then under the words, left, above, and 1 is back at the opening. */
-  let W = 1, H = 1, VH = 1, slim = false, size = 180, travel = 1, land = 1, hold = 1, top = 0, dpr = 1, wide = 1, narrow = 1, start = 0, full = 360, ring = [0, 360], limit = 1, lines = 1, rim = 1, dip = 0; const OUT = N - FLY.stay;
+  let W = 1, H = 1, VH = 1, slim = false, size = 180, travel = 1, land = 1, top = 0, dpr = 1, wide = 1, narrow = 1, start = 0, full = 360, ring = [0, 360], round = 10, limit = 1, lines = 1, rim = 1, dip = 0; const OUT = N - FLY.stay;
   const small = f => { f = unit(f); const k = 1 - .88 * f + 1.05 * f * f - .69 * f * f * f; return slim ? mix(1, k, .8) : k; }; // the width of an ad f round the ring, as a part of the first: quickly smaller, then almost even, then quickly smaller again
   const bow = v => Math.sign(v) * Math.abs(v) ** .86, high = 16 / 9;
   const more = (a, b, s) => (a + b + Math.sqrt((a - b) ** 2 + s * s)) / 2; // the larger of the two, without a corner where they change over
@@ -94,27 +96,28 @@ Promise.all([...document.querySelectorAll('link[rel=stylesheet]')].map(l => l.sh
   const angle = f => { const n = ring.length - 1, v = unit(f) * n, i = Math.min(n - 1, Math.floor(v)); return mix(ring[i], ring[i + 1], v - i); };
   const spot = (f, grow = 1) => place(angle(f), size * small(f) * grow);
   function measure() {
-    W = still.matches ? pin.clientWidth : document.documentElement.clientWidth; VH = pin.offsetHeight; H = still.matches ? VH : innerHeight; slim = W < 861;
+    W = still.matches ? pin.clientWidth : document.documentElement.clientWidth; VH = pin.offsetHeight; H = still.matches ? VH : innerHeight; slim = W < 861; round = W < 641 ? FLY.round8 - 2 : FLY.round8;
     limit = (words.lastElementChild.offsetTop + words.lastElementChild.offsetHeight - words.firstElementChild.offsetTop) / 2 + (slim ? 40 : 34); // no ad comes closer to the words than this
     const text = document.createRange(); text.selectNodeContents(words.lastElementChild); lines = text.getBoundingClientRect().width / 2;
     start = slim ? 62 : 33; full = slim ? 360 : FLY.round; rim = slim ? VH / 2 - 12 : (VH / 2 - 30) * FLY.whole; size = Math.min(VH * FLY.first, W * .3, (rim - limit) / high);
     dip = size * high * (small(.2) - small(.66)); words.style.transform = `translateY(${(-dip / 2).toFixed(1)}px)`; // the ads above the words are smaller, so they come down by that much: the same distance to the words above and below. Then the whole of it is centred again
     dpr = Math.min(devicePixelRatio || 1, 2, Math.sqrt(6e6 / (W * H)));
-    canvas.width = Math.round(W * dpr); canvas.height = Math.round(H * dpr); canvas.style.width = W + 'px'; canvas.style.height = H + 'px'; if (!still.matches) { air.style.height = H + 'px'; air.style.marginBottom = -H + 'px'; } gl.viewport(0, 0, canvas.width, canvas.height);
+    canvas.width = Math.round(W * dpr); canvas.height = Math.round(H * dpr); canvas.style.width = W + 'px'; canvas.style.height = H + 'px'; if (!still.matches) { air.style.height = H + 'px'; air.style.marginBottom = -H + 'px'; } gl?.viewport(0, 0, canvas.width, canvas.height);
     top = still.matches ? 0 : parseFloat(getComputedStyle(pin).top) || 0; travel = Math.max(1, run.offsetHeight - pin.offsetHeight);
     // the size is given, so the width of the ring is worked out: just as wide as it has to be for all of them to stand evenly, each the same part of its own width (or height) from the next
     const walk = () => { let sum = [0], last = place(start, size); for (let d = 1; d <= full; d++) { const s = sum[d - 1], q = place(start + d, size * small(s / N)), dx = Math.abs(q[0] - last[0]), dy = Math.abs(q[1] - last[1]), l = Math.hypot(dx, dy) || 1e-6; sum.push(s + l / (Math.min(mix(...FLY.apart, smooth(unit(.5 - Math.sin((start + d) * DEG) * 1.2))) * l / (dx || 1e-6), FLY.above * high * l / (dy || 1e-6)) * q[2])); last = q; } return sum; };
     narrow = 1; let lo = slim ? W * .5 + size * .52 : W * .15, hi = slim ? W * 1.2 : W / 2 - size * .3, sum; for (let i = 0; i < 18; i++) { wide = (lo + hi) / 2; sum = walk(); if (sum[full] > N) hi = wide; else lo = wide; }
     ring = []; for (let i = 0, d = 0; i <= 360; i++) { const at = sum[full] * i / 360; while (d < full - 1 && sum[d + 1] < at) d++; ring.push(start + d + unit((at - sum[d]) / (sum[d + 1] - sum[d]))); }
-    const t = run.getBoundingClientRect().top; land = Math.max(travel + VH * .6, stage.parentElement.getBoundingClientRect().top - t); hold = Math.max(1, stage.parentElement.offsetHeight - stage.offsetHeight); // the scroll at which the three have landed, and how long the panel is held after that
-    over = Math.max(0, inner.offsetHeight + 36 - stage.offsetHeight);
+    const t = run.getBoundingClientRect().top, deep = panel.getBoundingClientRect().top - jobs.getBoundingClientRect().top; land = Math.max(travel + VH * .6, jobs.getBoundingClientRect().top - t + Math.min(deep - 90, 40, Math.max(0, deep + panel.offsetHeight + 28 - VH))); // the scroll at which the three have landed: the panel is (almost) whole on the screen
   }
-  /* p = how many ads have left (it runs on until the last of them is off the screen), y = where the stage is on the canvas, q = how far the three are on their flight, held = how far the page has scrolled while the panel is held */
+  /* p = how many ads have left (it runs on until the last of them is off the screen), y = where the stage is on the canvas, q = how far the three are on their flight */
   const LAST = OUT + 1;
+  /* where the three have landed. Once somebody has said something the conversation belongs to them: moving the page a bit must not touch it, so the ads leave only when most of the panel is out of sight. That stays so until they have left */
+  let goal = 1, early = false; function aim(gone) { const near = Math.max(travel + VH * .25, land - VH * .6); if (chat.begun) early = true; else if (gone < mix(travel, near, .8)) early = false; goal = early ? near : land; }
   function where() {
-    if (still.matches) return { p: 0, y: 0, q: 0, held: 0, gone: 0 }; const gone = top - run.getBoundingClientRect().top, y = pin.getBoundingClientRect().top - air.getBoundingClientRect().top;
-    const v = unit((gone / travel - .02) / .92), a = (N + 1) ** .66, left = a - (a - FLY.stay ** .66) * v; // the ring turns further for each ad the fewer there are, so the later ones get more of the scroll. At the end the three have a moment for themselves
-    return { p: N + 1 - left ** (1 / .66), y, q: unit((gone - travel) / (land - travel) * 1.003), held: unit((gone - land) / hold), gone };
+    if (still.matches) return { p: 0, y: 0, q: 0, gone: 0 }; const gone = top - run.getBoundingClientRect().top, y = pin.getBoundingClientRect().top - air.getBoundingClientRect().top;
+    aim(gone); const v = unit((gone / travel - .02) / .92), a = (N + 1) ** .66, left = a - (a - FLY.stay ** .66) * v; // the ring turns further for each ad the fewer there are, so the later ones get more of the scroll. At the end the three have a moment for themselves
+    return { p: N + 1 - left ** (1 / .66), y, q: unit((gone - travel) / (goal - travel) * 1.003), gone };
   }
   const settle = p => { const s = Math.min(2, Math.max(0, p - OUT + 1)); return p < OUT - 1 ? p : OUT - 1 + s - s * s / 4; }; // the ring itself comes to rest softly when the last ad has let go
 
@@ -130,7 +133,7 @@ Promise.all([...document.querySelectorAll('link[rel=stylesheet]')].map(l => l.sh
   /* one ad with its shadow, its glow and its tag. o: x, y from the middle of the window, w = its width, fade and so on */
   function sheet(a, o) {
     const { x, y, w } = o, h = w * high, pad = Math.max(26, w * .26), glow = a.heat * o.show;
-    gl.uniform2f(U.size, w, h); gl.uniform2f(U.at, x, y); gl.uniform2f(U.lamp, ...a.lamp); gl.uniform1f(U.glow, glow); gl.uniform1f(U.veil, o.veil ? 1 : 0); if (o.veil) { gl.uniform1f(U.edge, o.edge); gl.uniform1f(U.band, o.band); gl.uniform1f(U.open, a.show); gl.uniform3f(U.from, ...a.from /* one pattern for each place, whichever ad is in it */); } gl.uniform1f(U.fade, unit(o.fade)); gl.uniform1f(U.soft, o.soft || 0); gl.uniform1f(U.px, 1 / dpr); gl.bindTexture(gl.TEXTURE_2D, a.tex);
+    gl.uniform2f(U.size, w, h); gl.uniform2f(U.at, x, y); gl.uniform2f(U.lamp, ...a.lamp); gl.uniform1f(U.glow, glow); gl.uniform1f(U.veil, o.veil ? 1 : 0); gl.uniform1f(U.bend, o.bend || 0); if (o.veil) { gl.uniform1f(U.edge, o.edge); gl.uniform1f(U.band, o.band); gl.uniform1f(U.open, a.show); gl.uniform3f(U.from, ...a.from /* one pattern for each place, whichever ad is in it */); } gl.uniform1f(U.fade, unit(o.fade)); gl.uniform1f(U.soft, o.soft || 0); gl.uniform1f(U.px, 1 / dpr); gl.bindTexture(gl.TEXTURE_2D, a.tex);
     gl.uniform1f(U.show, o.show * (o.lift ?? 1)); gl.uniform1f(U.back, 1); gl.uniform1f(U.pad, pad); gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
     gl.uniform1f(U.show, o.show); gl.uniform1f(U.back, 0); gl.uniform1f(U.pad, 1); gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
     a.o = { ...o, x: x + W / 2, y: y + H / 2, h, heat: a.heat };
@@ -140,7 +143,7 @@ Promise.all([...document.querySelectorAll('link[rel=stylesheet]')].map(l => l.sh
   }
   const middleOf = () => VH / 2 - H / 2 - dip / 2;
   function draw(p, y, time, q = 0, dt = 0) {
-    gl.disable(gl.SCISSOR_TEST); gl.clearColor(0, 0, 0, 0); gl.clear(gl.COLOR_BUFFER_BIT); gl.uniform2f(U.stage, W, H); gl.uniform1f(U.time, time); for (const a of ads) a.o = null;
+    prepare();     gl.disable(gl.SCISSOR_TEST); gl.clearColor(0, 0, 0, 0); gl.clear(gl.COLOR_BUFFER_BIT); gl.uniform2f(U.stage, W, H); gl.uniform1f(U.time, time); for (const a of ads) a.o = null;
     const middle = y + middleOf(), shown = new Set(), order = [], flown = q > 0, base = air.getBoundingClientRect().top, turn = settle(p), n = N - turn, last3 = slim ? unit((turn - OUT + 1.8) / 1.8) : 0, alone = smooth(last3), // on phones the ring is wider than the screen, so the last three come to places of their own: one above the words, two under them
       grow = Math.min(1.16, (N / n) ** .1);
     narrow = slim ? mix(1, Math.min(1, (W * .5 + size * .52) / wide), smooth(unit((turn - OUT + 7) / 7))) : 1; // it closes in for the last ones, just so far that nothing passes beside the words
@@ -162,8 +165,8 @@ Promise.all([...document.querySelectorAll('link[rel=stylesheet]')].map(l => l.sh
     if (flown) { const lid = panel.getBoundingClientRect().top - base - H / 2; for (const a of ads) { if (a.slot < 0 || !a.tex) continue; const b = slots[a.slot].getBoundingClientRect(), late = (slim ? [.12, .05, 0] : [.03, 0, .015])[a.slot], w = unit((q - late) / .88); a.home = w >= 1; a.show = a.open * a.back; a.down = a.home && a.show >= 1; if (a.down) continue;
       const o = pose(a, ads.indexOf(a) - turn, middleOf()), side = a.slot - 1, up = glide(unit(w / .74)), sink = slim || side ? up : glide(unit(w / .56)) /* the one from the top has farther to go, so it is quicker: all three meet the panel together */, f = glide(unit((w - .2) / .8)), bx = b.left + b.width / 2 - W / 2, by = b.top - base + b.height / 2 - H / 2, my = middleOf() + VH * (slim && !side ? .025 : -.02), calm = 1 - smooth(unit((w - .55) / .45));
       o.x = mix(o.x, slim ? mix(side * W * .27, bx, f) : bx, up) + o.sway[0] * calm; o.y = mix(mix(o.y, my, sink), by, f) + o.sway[1] * calm; o.w = mix(o.w, slim ? mix(Math.min(W * .36, VH * .25), b.width, f) : b.width, up); o.fade *= 1 - up; o.soft = 0;
-      o.veil = true; o.edge = lid - o.y; o.band = Math.max(4, mix(o.w * high * .5, Math.min(o.w * high * .5, (by - b.height / 2 - lid) * .8), smooth(unit((w - .4) / .6)))); o.lift = 1 - smooth(unit((w - .85) / .15)); o.show = a.seen = 1; o.tag = 0; order.push([a, o]); } }
-    if (flown) for (const a of fresh) { const b = a.el.getBoundingClientRect(); order.push([a, { x: b.left + b.width / 2 - W / 2, y: b.top - base + b.height / 2 - H / 2, w: b.width, fade: 0, soft: 0, veil: true, edge: -1e5, band: 4, lift: 0, show: 1, tag: 0 }]); }
+      o.veil = true; o.bend = round * smooth(unit((w - .55) / .4)); o.edge = lid - o.y; o.band = Math.max(4, mix(o.w * high * .5, Math.min(o.w * high * .5, (by - b.height / 2 - lid) * .8), smooth(unit((w - .4) / .6)))); o.lift = 1 - smooth(unit((w - .85) / .15)); o.show = a.seen = 1; o.tag = 0; order.push([a, o]); } }
+    if (flown) for (const a of fresh) { const b = a.el.getBoundingClientRect(); order.push([a, { x: b.left + b.width / 2 - W / 2, y: b.top - base + b.height / 2 - H / 2, w: b.width, fade: 0, soft: 0, bend: round, veil: true, edge: -1e5, band: 4, lift: 0, show: 1, tag: 0 }]); }
     if (q >= 1) { const c = chat.view.getBoundingClientRect(); gl.enable(gl.SCISSOR_TEST); gl.scissor(Math.floor(c.left * dpr), Math.floor((H - c.bottom + base) * dpr), Math.ceil(c.width * dpr), Math.ceil(c.height * dpr)); } // nothing is drawn outside the messages
     touch(order, dt, flown); for (const [a, o] of order) { shown.add(a); sheet(a, o); }
     for (const a of ads) if (!shown.has(a)) a.tag.style.visibility = 'hidden';
@@ -172,36 +175,35 @@ Promise.all([...document.querySelectorAll('link[rel=stylesheet]')].map(l => l.sh
   let ember = 0, ago = 0; function embers() { if (ember) return; ago = performance.now(); const f = now => { ember = 0; const dt = Math.min(.05, (now - ago) / 1000); ago = now; draw(0, 0, 1, 0, dt); if (ads.some(a => a.heat > 0 && a.heat < .996)) ember = requestAnimationFrame(f); }; ember = requestAnimationFrame(f); } // the still picture is drawn again only while a glow comes or goes
 
   /* ---------- the panel the three land in: hidden behind their dots, they are shown one after another ---------- */
-  const WAIT = -.1; let passed = false, /* it is reached from below, so the scroll does not count */ seen = false, scan = WAIT, /* a short pause first */ over = 0, slide = 0;
+  const WAIT = -.1; let seen = false, scan = WAIT; /* a short pause first */
   function showTo(v) { // each ad needs .44 of the whole, the next one starts .27 later
     scan = v; for (const a of ads) if (a.slot >= 0) a.open = unit((v - a.slot * .27) / .44); seen = v >= 1; chat.arrive(v); }
-  function restart() { for (const a of ads) if (a.slot >= 0) a.down = false; showTo(WAIT); chat.reset(passed); } // out of sight the conversation begins again. From below it is at its end
-  function play(dt, q, held) { // by itself, or as far as the page has been scrolled, whichever is further
-    if (q < 1) passed = false; for (const a of ads) a.back = unit((q - .87) / .07); // on the way back up they turn into dots again as they leave their places, all three together, and come out of the panel as they went in
-    const box = stage.getBoundingClientRect(); if ((q < .87 || box.bottom < 0) && scan > WAIT) { passed = box.bottom < 0; if (passed) slide = 0; restart(); } // whoever comes back sees it again, from above or from below
-    if (q > .945 && !seen && box.bottom > VH * (passed ? .5 : .7)) { const by = scan + dt / FLY.scan * (passed ? 1.5 : 1), pull = passed ? 0 : mix(scan, Math.min(1, held * hold / VH / .7), 1 - Math.exp(-dt / .1)), to = Math.max(by, pull); showTo(to > .995 ? 1 : to); }
-    if (over) { slide = mix(slide, over * smooth(unit(scan * 1.15 - .1)), 1 - Math.exp(-dt / .12)); inner.style.transform = `translateY(${-slide.toFixed(1)}px)`; } // a panel higher than the screen moves up meanwhile
+  function restart() { for (const a of ads) if (a.slot >= 0) a.down = false; showTo(WAIT); chat.hide(); }
+  function play(dt, q) {
+    for (const a of ads) a.back = unit((q - .87) / .07); // on the way back up they turn into dots again as they leave their places, all three together, and come out of the panel as they went in
+    if (q < .87 && scan > WAIT && !chat.begun) restart(); // whoever comes back sees it again
+    chat.place(q < .995 || !seen, smooth(unit((q - .945) / .05))); chat.tick(dt);
+    if (q > .945 && !seen && chat.awake) { const to = scan + dt / FLY.scan; showTo(to > .995 ? 1 : to); }
   }
   /* new ads in the conversation come out of the dots as well, wherever their place is at that moment */
   let fresh = []; const forget = e => { fresh = fresh.filter(a => a.el !== e); };
   if (!still.matches) chat.link({
     reveal(el, name, place, wait) { forget(el); if (!tex[name]) { el.classList.add('down'); return; } fresh.push({ el, tex: tex[name], from: middle[place], wait, show: 0, heat: 0, lamp: [0, 0], tag: document.createElement('p') }); },
-    drop: forget,
-    scroll(h) { scrollTo({ top: run.getBoundingClientRect().top + scrollY - top + land + Math.min(h * VH, hold - 4), behavior: 'smooth' }); },
+    drop: forget, again: restart,
   });
-  function grow(dt) { for (const a of fresh) if ((a.wait -= dt) < 0) a.show = Math.min(1, a.show + dt / FLY.swap); for (const a of fresh) if (a.show >= 1) { a.el.classList.add('down'); forget(a.el); } }
+  function grow(dt) { if (!chat.awake) return; for (const a of fresh) if ((a.wait -= dt) < 0) a.show = Math.min(1, a.show + dt / FLY.swap); for (const a of fresh) if (a.show >= 1) { a.el.classList.add('down'); forget(a.el); } }
 
   /* ---------- follow the scroll while the section is near the screen ---------- */
   let cur = null, flight = 0, raf = 0, last = 0, clock = 0, near = false;
-  const step = now => { raf = 0; if (!near || gl.isContextLost()) return; const dt = Math.min(.05, Math.max(0, now - last) / 1000); last = now; clock += dt; const to = where(); if (cur === null) { cur = to.p; flight = to.q; if (to.held > .2) { passed = true; restart(); } /* it was passed, or is reached from below */ } const k = 1 - Math.exp(-dt / FLY.follow); cur = mix(cur, to.p, k); flight = Math.abs(to.q - flight) < .002 ? to.q : mix(flight, to.q, to.q < 1 ? k : 1 - Math.exp(-dt / mix(FLY.follow, .05, Math.min(1, to.held * 4)))); /* somebody in a hurry is not kept waiting */
-    jobs.style.setProperty('--in', smooth(unit((flight - .62) / .3)).toFixed(3)); words.style.opacity = (1 - smooth(unit((flight - .02) / .16))).toFixed(3); play(dt, flight, to.held); grow(dt); draw(cur, to.y, clock, flight, dt); chat.scroll((to.gone - land) / VH); raf = requestAnimationFrame(step); };
+  const step = now => { raf = 0; if (!near) return; prepare(); if (gl.isContextLost()) return; const dt = Math.min(.05, Math.max(0, now - last) / 1000); last = now; clock += dt; const to = where(); if (cur === null) { cur = to.p; flight = to.q; } const k = 1 - Math.exp(-dt / FLY.follow); cur = mix(cur, to.p, k); flight = Math.abs(to.q - flight) < .002 ? to.q : mix(flight, to.q, to.q < 1 ? k : 1 - Math.exp(-dt / mix(FLY.follow, .05, unit((to.gone - goal) / VH * 4)))); /* somebody in a hurry is not kept waiting */
+    jobs.style.setProperty('--in', smooth(unit((flight - .62) / .3)).toFixed(3)); words.style.opacity = (1 - smooth(unit((flight - .005) / .085))).toFixed(3); play(dt, flight); grow(dt); draw(cur, to.y, clock, flight, dt); raf = requestAnimationFrame(step); };
   function go() { if (near && !raf && !still.matches) { last = performance.now(); raf = requestAnimationFrame(step); } }
   let due = 0, box = ''; const fit = () => { due ||= requestAnimationFrame(() => { due = 0; const s = [document.documentElement.clientWidth, innerHeight, pin.offsetHeight, run.offsetHeight, panel.offsetHeight, stage.offsetHeight, jobs.offsetHeight, devicePixelRatio].join(); if (s === box) return; box = s; measure(); if (still.matches) draw(0, 0, 1); }); };
-  if (!still.matches) chat.reset(false); measure(); box = ''; fit(); addEventListener('resize', fit); const sizes = new ResizeObserver(fit); sizes.observe(run); sizes.observe(panel);
-  new IntersectionObserver(a => { if (a[a.length - 1].isIntersecting) load(); }, { rootMargin: '1800px 0px' }).observe(section);
+  if (!still.matches) chat.hide(); measure(); box = ''; fit(); addEventListener('resize', fit); const sizes = new ResizeObserver(fit); sizes.observe(run); sizes.observe(panel);
+  new IntersectionObserver(a => { if (a[a.length - 1].isIntersecting) DOTS.after(load); }, { rootMargin: '1800px 0px' }).observe(section);
   if (!still.matches) { const spots = new Map(), look = new IntersectionObserver(a => { for (const e of a) spots.set(e.target, e.isIntersecting); const was = near; near = [...spots.values()].some(Boolean); air.style.visibility = near ? '' : 'hidden'; if (!near) for (const a of ads) a.tag.style.visibility = 'hidden'; if (near && !was) { cur = null; go(); } }, { rootMargin: '400px 0px' }); look.observe(run); look.observe(stage); }
   // a phone may take the graphics memory back while the page is in the background: set everything up again
   canvas.addEventListener('webglcontextlost', e => { e.preventDefault(); cancelAnimationFrame(raf); raf = 0; for (const a of ads) { a.tex = null; } for (const n in tex) delete tex[n]; });
   canvas.addEventListener('webglcontextrestored', () => { build(); measure(); loading = false; load(); });
-  window.adneckFly = { where, FLY, drawn: () => ads.filter(a => a.o).map(a => ({ ad: a.img.dataset.ad, what: a.img.dataset.what, ...a.o })), get p() { return cur; }, get q() { return flight; }, get scan() { return scan; }, ready: () => ads.every(a => a.tex), size: () => ({ W, H, VH, top, travel, land, hold, over, size, wide, rim, limit, dpr }) };
+  window.adneckFly = { where, FLY, drawn: () => ads.filter(a => a.o).map(a => ({ ad: a.img.dataset.ad, what: a.img.dataset.what, ...a.o })), get p() { return cur; }, get q() { return flight; }, get scan() { return scan; }, ready: () => ads.every(a => a.tex), size: () => ({ W, H, VH, top, travel, land, size, wide, rim, limit, dpr }) };
 });

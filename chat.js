@@ -1,89 +1,102 @@
 /* "An ad team you just talk to": one conversation, from top to bottom, in three steps on the left.
-   It has four parts that always come in the same order. 0: Adneck shows three ads. 1: they are approved, and Adneck asks if anything should change. 2: the message in the box is sent, one ad changes. 3: two weeks later Adneck reports what each ad brought in.
-   There is one way forward at any moment: a button, the message in the box, a step on the left, or scrolling. Whichever is used, the same next part is added at the bottom. Scrolling back up takes parts away again.
-   While Adneck is writing, buttons and box wait. Anything else somebody types gets a short answer and changes nothing.
-   This file knows the conversation. reel.js flies the first three ads in, draws the dots new ads come out of, and says how far the page has been scrolled.
+   It has four parts that always come in the same order. 0: Adneck shows three ads. 1: they are approved, and Adneck asks if anything should change. 2: the answer is sent, one ad changes. 3: two weeks later Adneck reports what each ad brought in.
+   Only a click moves it on: a button, Send, or a step on the left. There is nothing to type: your answers are already written. Scrolling the page changes nothing. Whoever scrolls on leaves the conversation where it is, and finds it there again.
+   The buttons stand right under Adneck's last message, the message bar is always at the bottom. The thread scrolls by itself like in any messenger: it follows the newest message until somebody scrolls up, then it stays where they are, and a round button over the bar leads back down.
+   All its time comes from one clock, which only runs while the chat is on the screen. So nothing happens while nobody looks.
+   This file knows the conversation. reel.js flies the first three ads in and draws the dots new ads come out of.
    With reduced motion, or without WebGL 2, everything works the same, without movement. */
 const CHAT = {
-  parts: [0, .85, 1.35, 1.8], stops: [.3, 1, 1.5, 2.1], // in screens of scroll: where each part begins, and where a click on a button or a step scrolls to
-  step: [0, 1, 1, 2],                                   // the step on the left each part belongs to
-  filled: [.5, .35, .85, 1],                            // how much of its bar is filled at least
-  letter: 34,                                           // milliseconds for one letter in the box
-  ask: 'Put Tuesday on the egg one.', knows: /tues/i,   // the message in the box, and what counts as that message when somebody types it
-  link: '<a href="https://adneck.com/start.html">Sign up</a>',
-  lost: ['I’ve read that three times. Either it’s brilliant or there’s a cat on your keyboard. {link} and we’ll find out.', 'Still nothing. {link} and give me another shot. I’m better with real ads.'],
-  other: ['I’m only the demo, so I know exactly one ramen bar. {link} and ask me about yours.', 'Also beyond the demo, but I like that you’re persistent. {link} and I’ll answer properly.', 'That was my last clever reply. The real me has more. {link} and see.'],
+  step: [0, 1, 1, 2],                                             // the step on the left each part belongs to
+  send: { 1: 'Put Tuesday on the egg one.', 2: 'Perfect, run them.' }, // your next answer, in the parts that wait for one
+  letter: 30,                                                     // milliseconds for one letter
+  slide: 9,                                                       // how quickly the thread moves to its place
 };
 (() => {
   const box = document.querySelector('.jobs'), $ = (s, e = box) => e.querySelector(s), $$ = (s, e = box) => [...e.querySelectorAll(s)];
-  const view = $('.feed'), log = $('.log'), bar = $('.acts'), field = $('.write input'), form = $('.write'), note = $('.said'), steps = $$('.trio button'), b = Object.fromEntries($$('[data-b]').map(e => [e.dataset.b, e])), first = b['m-0'], report = b['m-3'];
-  const calm = matchMedia('(prefers-reduced-motion: reduce)'), live = () => box.classList.contains('wait');
-  let part = 0, second = false, /* the second three ads were asked for */ ready = true, items = [], quiet = false, line = [], open = true, typing = 0, stage = null, near = 0, peak = 0, jokes = [0, 0], counting = 0, TH = 0, BAR = 0;
+  const view = $('.feed'), log = $('.log'), wrap = $('.thread8'), thumb = $('.thumb8'), down = $('.down8'), acts = $('.acts8'), dock = $('.dock'), draft = $('.draft'), words = $('.draft p'), send = $('.send'), note = $('.said'), steps = $$('.trio button'), b = Object.fromEntries($$('[data-b]').map(e => [e.dataset.b, e])), first = b['m-0'], report = b['m-3'];
+  const calm = matchMedia('(prefers-reduced-motion: reduce)');
+  let part = 0, second = false, /* the second three ads were asked for */ ready = true, items = [], quiet = false, line = [], clock = 0, awake = true, stage = null, home = false, peek = null, y = 0, speed = 0, mine = 0, /* where this file has put the thread */ loose = false, /* somebody scrolls it themselves */ quietly = 0, away = 1, counting = 0, typing = null, raf = 0, last = 0;
 
   /* words come in one after another */
   const split = e => { let n = 0; const walk = node => { for (const c of [...node.childNodes]) if (c.nodeType === 3) { const f = document.createDocumentFragment(); for (const w of c.data.split(/(\s+)/)) if (/\S/.test(w)) { const s = document.createElement('span'); s.className = 'w'; s.style.setProperty('--i', n++); s.textContent = w; f.append(s); } else if (w) f.append(' '); c.replaceWith(f); } else walk(c); }; walk(e); };
   $$('.say-it').forEach(split);
 
   /* ---------- the order of things: every part is a short list of moments. flush() does all that are left at once ---------- */
-  const run = (ms, f) => { if (quiet || calm.matches) { f(); return; } const it = { at: performance.now() + ms, f }; it.id = setTimeout(() => { line.splice(line.indexOf(it), 1); f(); busy(); }, ms); line.push(it); };
-  const flush = () => { const l = line.sort((x, y) => x.at - y.at), was = quiet; line = []; quiet = true; for (const it of l) { clearTimeout(it.id); it.f(); } quiet = was; busy(); };
-  const busy = () => { const on = line.length > 0; box.classList.toggle('busy', on); for (const x of $$('button', bar)) x.setAttribute('aria-disabled', on); };
+  const run = (ms, f) => { if (quiet || calm.matches) { f(); return; } line.push({ at: clock + ms, f }); go(); };
+  const flush = () => { const l = line.sort((p, q) => p.at - q.at), was = quiet; line = []; quiet = true; for (const it of l) it.f(); quiet = was; busy(); };
+  const busy = () => { box.classList.toggle('busy', line.length > 0 && !!$('.thinking')); };
 
-  /* ---------- the thread ---------- */
-  function lay() { const y = (open ? TH : TH + BAR) - log.offsetHeight; if (!TH) return; view.style.height = (open ? TH : TH + BAR) + 'px'; log.style.transform = `translateY(${y}px)`; view.classList.toggle('cut', y < -1); }
-  function add(e, thinking = false) { e.classList.remove('off'); e.classList.toggle('in', !quiet && !calm.matches); e.classList.toggle('thinking', thinking && !quiet && !calm.matches); log.append(e); items.push({ e, part }); lay(); }
-  function take(e) { e.classList.remove('in', 'thinking'); if (e.dataset.b) e.classList.add('off'); else e.remove(); for (const s of $$('.slot', e)) { s.classList.remove('down', 'lit'); stage?.drop(s); } }
-  function say(e) { e.classList.remove('thinking'); lay(); const t = $('.say-it', e); if (t) note.textContent = t.textContent; if (!quiet) point(e); }
+  /* ---------- the thread: the newest message is always at the bottom. home: it is at its beginning, where the first three ads arrive and leave ---------- */
+  const lowest = () => Math.min(0, view.clientHeight - log.offsetHeight), aim = () => home ? 0 : peek === null ? lowest() : Math.max(lowest(), Math.min(0, 22 - peek.offsetTop));
+  function put() { const now = Math.max(0, -y * away), whole = Math.round(now); view.scrollTop = whole; mine = view.scrollTop; log.style.transform = whole === now ? '' : `translateY(${(whole - now).toFixed(2)}px)`; edges(); } // whole pixels by scrolling, the rest by moving, so it glides
+  function edges() { const s = view.scrollTop, all = view.scrollHeight - view.clientHeight; wrap.classList.toggle('above', s > 4); wrap.classList.toggle('below', s < all - 4); wrap.classList.toggle('far', ready && !home && (loose || peek !== null) && s < all - 48); if (s > all - 48) wrap.classList.remove('news'); down.tabIndex = wrap.classList.contains('far') ? 0 : -1; if (all > 0) { const h = Math.max(32, view.clientHeight * view.clientHeight / view.scrollHeight); thumb.style.height = h + 'px'; thumb.style.transform = `translateY(${(s / all * (view.clientHeight - h - 16)).toFixed(1)}px)`; } }
+  function let_go() { if (home || !ready) return; loose = true; speed = 0; log.style.transform = ''; }
+  function scrolled() { // not by this file: somebody reads back
+    if (Math.abs(view.scrollTop - mine) < 1.5) return; mine = view.scrollTop; y = -mine; speed = 0; log.style.transform = ''; peek = null; loose = mine < view.scrollHeight - view.clientHeight - 6; edges(); mark(); wrap.classList.add('moves'); clearTimeout(quietly); quietly = setTimeout(() => wrap.classList.remove('moves'), 900); }
+  function latest() { loose = false; peek = null; mark(); moved(); }
+  view.addEventListener('scroll', scrolled, { passive: true }); view.addEventListener('wheel', e => { if (e.deltaY < 0 && view.scrollTop > 0) let_go(); }, { passive: true }); view.addEventListener('touchstart', let_go, { passive: true }); const lifted = () => { if (mine >= view.scrollHeight - view.clientHeight - 6) loose = false; }; view.addEventListener('touchend', lifted, { passive: true }); view.addEventListener('touchcancel', () => setTimeout(lifted, 400), { passive: true }); // cancel: the finger scrolls the page or the thread from here on
+  down.addEventListener('click', latest);
+  function tick(dt) {
+    const r = view.getBoundingClientRect(); awake = r.bottom > innerHeight * .16 && r.top < innerHeight * .84; // enough of it is on the screen
+    if (awake) { clock += dt * 1000; for (;;) { const i = line.reduce((m, it, k) => it.at <= clock && (m < 0 || it.at < line[m].at) ? k : m, -1); if (i < 0) break; line.splice(i, 1)[0].f(); busy(); } }
+    if (typing && awake) { const n = Math.max(0, Math.min(typing.text.length, Math.floor((clock - typing.at) / CHAT.letter))); if (n !== typing.n) words.textContent = typing.text.slice(0, typing.n = n); if (n >= typing.text.length) { typing = null; draft.classList.add('ready'); } }
+    if (loose && !home) return line.length || typing; const to = aim(); if (awake || home) { const w = CHAT.slide; speed += ((to - y) * w * w - 2 * w * speed) * dt; y += speed * dt; if (Math.abs(to - y) < .3 && Math.abs(speed) < 4) { y = to; speed = 0; } } put();
+    return y !== to || line.length || typing;
+  }
+  function go() { if (stage || raf || calm.matches) return; last = performance.now(); const f = now => { raf = 0; const dt = Math.min(.05, (now - last) / 1000); last = now; if (tick(dt)) raf = requestAnimationFrame(f); }; raf = requestAnimationFrame(f); } // reel.js drives the clock. Without it the chat does so itself
+  function jump() { y = aim(); speed = 0; put(); }
+  const moved = () => { if (loose && !home) { edges(); return; } if (quiet || calm.matches) jump(); else go(); };
+  function add(e, thinking = false) { const soft = !quiet && !calm.matches; e.classList.remove('off'); e.classList.toggle('in', soft); e.classList.toggle('thinking', thinking && soft); log.append(e); items.push({ e, part }); if (loose) wrap.classList.add('news'); moved(); }
+  function take(e) { e.classList.remove('in', 'thinking'); e.classList.add('off'); for (const s of $$('.slot', e)) { s.classList.remove('down', 'lit'); stage?.drop(s); } }
+  function say(e) { e.classList.remove('thinking'); moved(); const t = $('.say-it', e); if (t) note.textContent = t.textContent; if (!quiet) point(e); }
   function fresh(e, wait) { $$('.slot', e).forEach((s, i) => { if (stage && !quiet) stage.reveal(s, s.dataset.ad, +s.dataset.place, (wait + i * 170) / 1000); else s.classList.add('down'); }); } // new ads come out of the dots
-  function point(e) { if (calm.matches) return; const s = $$('.slot', e); for (const m of $$('[data-on]', e)) { const at = 200 + 26 * m.querySelector('.w').style.getPropertyValue('--i'), i = +m.dataset.on; setTimeout(() => s[i].classList.add('lit'), at); setTimeout(() => s[i].classList.remove('lit'), at + 900); } } // each ad lights up for a moment when it is mentioned
+  function point(e) { if (calm.matches) return; const s = $$('.slot', e); for (const m of $$('[data-on]', e)) { const at = 200 + 24 * m.querySelector('.w').style.getPropertyValue('--i'), i = +m.dataset.on; setTimeout(() => s[i].classList.add('lit'), at); setTimeout(() => s[i].classList.remove('lit'), at + 900); } } // each ad lights up for a moment when it is mentioned
   for (const m of $$('[data-on]')) { const s = $$('.slot', m.closest('.msg'))[m.dataset.on]; m.addEventListener('pointerenter', () => s.classList.add('lit')); m.addEventListener('pointerleave', () => s.classList.remove('lit')); }
-  function buttons(now, isOpen = true) { bar.dataset.now = now; bar.inert = !now; open = isOpen; bar.classList.toggle('shut', !open); lay(); }
+
+  /* ---------- your next answer ---------- */
+  let keys = false; // the last answer was given with the keyboard, so the next button takes the focus
+  function answer(now) { // both, yes, end: buttons under the last message. draft: the next message in the bar. Nothing: Adneck is busy
+    const pick = now && now !== 'draft'; dock.dataset.now = now; acts.dataset.now = now; acts.inert = dock.inert = !ready; $('.duo.choose').classList.toggle('ready', !!now && ready); typing = null; draft.classList.remove('ready'); send.disabled = now !== 'draft';
+    acts.classList.toggle('off', !pick); acts.classList.toggle('in', !!pick && !quiet && !calm.matches); if (pick) log.append(acts); moved();
+    if (now === 'draft') { const t = CHAT.send[part]; send.setAttribute('aria-label', `Send: ${t}`); if (quiet || calm.matches) { words.textContent = t; draft.classList.add('ready'); } else { words.textContent = ''; typing = { text: t, at: clock + 250, n: 0 }; go(); } } else { words.textContent = ''; send.setAttribute('aria-label', 'Send'); }
+    if (keys && now && !quiet) { keys = false; $(now === 'draft' ? '.send' : now === 'end' ? '.redo' : '.yes').focus({ preventScroll: true }); }
+  }
+  for (const e of [dock, acts]) e.addEventListener('click', e => { keys = e.detail === 0; }, true);
 
   /* ---------- the parts ---------- */
   const PARTS = {
-    1() { buttons('', false); add(b['q-1']); run(500, () => add(b['m-1'], true)); run(1350, () => say(b['m-1'])); run(1900, () => { if (part === 1) type(); }); },
-    2() { empty(); add(b['q-2']); run(500, () => { add(b['m-2'], true); fresh(b['m-2'], 250); }); run(1900, () => say(b['m-2'])); run(2600, () => buttons('run')); },
-    3() { buttons('', false); empty(); add(b['q-3']); run(650, () => add(b['day'])); run(1050, () => add(b['q-4'])); run(1550, () => add(report, true)); run(2650, () => { say(report); count(); }); },
+    1() { answer(''); add(b['q-1']); run(550, () => add(b['m-1'], true)); run(1500, () => say(b['m-1'])); run(2000, () => answer('draft')); },
+    2() { answer(''); add(b['q-2']); run(550, () => { add(b['m-2'], true); fresh(b['m-2'], 250); }); run(2000, () => say(b['m-2'])); run(2900, () => answer('draft')); },
+    3() { answer(''); add(b['q-3']); run(800, () => add(b['day'])); run(1300, () => add(b['q-4'])); run(1850, () => add(report, true)); run(3000, () => { say(report); count(); }); run(5200, () => answer('end')); },
   };
-  function play(n) { const was = quiet; while (part < n) { flush(); part++; quiet = was || part < n; PARTS[part](); quiet = was; } busy(); mark(); }
-  function back(n) { flush(); stop(); while (items.length && items.at(-1).part > n) take(items.pop().e); part = n; if (n !== 1) empty(); buttons(n === 0 ? (second ? 'yes' : 'both') : n === 2 ? 'run' : '', n !== 1); if (n === 1) type(); mark(); }
-  function others() { if (second) return; second = true; names(); buttons(''); add(b['q-r']); items.at(-1).r = 1; run(500, () => { add(b['m-r'], true); items.at(-1).r = 1; fresh(b['m-r'], 250); }); run(2100, () => say(b['m-r'])); run(2800, () => buttons('yes')); busy(); }
-  function theFirst() { flush(); while (items.length) take(items.pop().e); second = false; names(); buttons('both'); } // back to the first three
-  const go = n => { if (n > part) play(n); if (live() && stage) stage.scroll(CHAT.stops[n]); else if (n < part) back(n); };
-  $('.more').addEventListener('click', () => { if (ready && !line.length && part === 0) others(); }); $('.yes').addEventListener('click', () => { if (ready && !line.length && part === 0) go(1); }); $('.run').addEventListener('click', () => { if (!line.length && part === 2) go(3); });
-  steps.forEach((x, i) => x.addEventListener('click', () => { const n = [0, 1, 3][i]; if (live() && stage) stage.scroll(CHAT.stops[n]); else go(n); }));
+  function play(n) { peek = null; loose = false; const was = quiet; while (part < n) { flush(); part++; quiet = was || part < n; PARTS[part](); quiet = was; } busy(); mark(); }
+  function others() { if (second) return; second = true; loose = false; peek = null; names(); answer(''); add(b['q-r']); run(550, () => { add(b['m-r'], true); fresh(b['m-r'], 250); }); run(2200, () => say(b['m-r'])); run(2900, () => answer('yes')); busy(); }
+  function again() { flush(); cancelAnimationFrame(counting); while (items.length) take(items.pop().e); part = 0; second = false; peek = null; loose = false; names(); show(0); mark(); if (stage) stage.again(); else { answer('both'); show(1); jump(); } } // from the beginning, with the first three
+  const idle = () => ready && !line.length;
+  $('.more').addEventListener('click', () => { if (idle() && part === 0) others(); }); $('.yes').addEventListener('click', () => { if (idle() && part === 0) play(1); }); $('.redo').addEventListener('click', () => { if (idle()) again(); });
+  draft.addEventListener('click', () => { if (!idle()) return; if (CHAT.send[part]) play(part + 1); else { latest(); acts.classList.remove('look'); void acts.offsetWidth; acts.classList.add('look'); } }); // nothing to send yet: the buttons say so
+  steps.forEach((x, i) => x.addEventListener('click', () => { if (!ready) return; const n = [0, 1, 3][i]; if (n > part) play(n); else { const at = [first, b['q-1'], b['q-3']][i]; loose = false; peek = i === CHAT.step[part] ? null : at; mark(); moved(); } })); // a later step plays on, an earlier one only goes back to look
   function names() { for (const e of $$('[data-second]')) { e.dataset.first ??= e.dataset.ad || e.textContent; const v = second ? e.dataset.second : e.dataset.first; if (e.dataset.ad) { e.dataset.ad = v; const m = e.tagName === 'IMG' ? e : $('img', e); m.src = `assets/ads/${v}.webp`; } else e.textContent = v; } } // the later parts are about the ads that were approved
-
-  /* ---------- the box ---------- */
-  const offer = () => form.classList.toggle('full', !!field.value.trim()), stop = () => { clearInterval(typing); typing = 0; }, empty = () => { stop(); field.value = ''; offer(); };
-  function type() { stop(); if (quiet || field === document.activeElement && field.value) return; if (calm.matches) { field.value = CHAT.ask; offer(); return; } let n = 0; typing = setInterval(() => { field.value = CHAT.ask.slice(0, ++n); if (n >= CHAT.ask.length) stop(); offer(); }, CHAT.letter); }
-  const nonsense = t => { const w = t.toLowerCase().split(/\s+/).filter(Boolean), odd = x => { const l = x.replace(/[^\p{L}]/gu, ''); if (!l) return true; if (!/^[a-z]+$/.test(l)) return false; return l.length > 2 && !/[aeiouy]/.test(l) || /[^aeiouy]{5}|(.)\1{3}|qwe|asd|sdf|zxc|jkl|hjk|fgh/.test(l) || l.length > 18; }; return w.filter(odd).length * 2 >= w.length; };
-  function answer(text) { // whatever it is: one short reply, and the conversation stays where it was
-    const k = nonsense(text) ? 0 : 1, list = k ? CHAT.other : CHAT.lost, words = list[Math.min(jokes[k]++, list.length - 1)], q = document.createElement('p'), m = b['m-1'].cloneNode(true); q.className = 'q'; q.textContent = text; delete m.dataset.b; const p = $('.say-it', m); p.innerHTML = words.replace('{link}', CHAT.link); split(p); empty();
-    add(q); run(500, () => add(m, true)); run(1500, () => say(m)); if (part === 1) run(3200, () => type()); busy(); }
-  form.addEventListener('submit', e => { e.preventDefault(); const t = field.value.trim().slice(0, 90); if (!t || !ready || line.length || typing) return; if (part === 1 && CHAT.knows.test(t)) go(2); else answer(t); });
-  field.addEventListener('input', () => { stop(); offer(); }); field.addEventListener('focus', () => { if (typing) { stop(); field.value = CHAT.ask; offer(); } });
 
   /* ---------- the report counts up ---------- */
   const nums = $$('[data-n]', report), show = p => { for (const e of nums) { const n = e.dataset.n, d = (n.split('.')[1] || '').length; e.textContent = (e.dataset.pre || '') + (n * p).toFixed(d); } report.style.setProperty('--g', p); };
   function count() { cancelAnimationFrame(counting); if (quiet || calm.matches) { show(1); return; } const t0 = performance.now(), f = now => { const p = Math.min(1, Math.max(0, now - t0 - 250) / 1500), e = 1 - (1 - p) ** 3; show(p < 1 ? e : 1); if (p < 1) counting = requestAnimationFrame(f); }; show(0); counting = requestAnimationFrame(f); }
 
   /* ---------- the steps ---------- */
-  function mark() { const s = CHAT.step[part]; steps.forEach((x, i) => { const l = x.parentElement; l.classList.toggle('on', i === s); l.classList.toggle('done', i < s); i === s ? x.setAttribute('aria-current', 'step') : x.removeAttribute('aria-current'); }); box.dataset.part = part; fill(); }
-  function fill() { const s = CHAT.step[part], [a, z] = [[0, .85], [.85, 1.8], [1.8, 2.45]][s]; box.style.setProperty('--p', Math.min(1, Math.max(ready ? CHAT.filled[part] : 0, live() && stage && ready ? (near - a) / (z - a) : 0)).toFixed(3)); }
+  function mark() { const now = CHAT.step[part], at = e => !e.classList.contains('off') && e.offsetTop < view.scrollTop + view.clientHeight * .72, s = peek !== null ? (peek === first ? 0 : 1) : !loose ? now : at(b['q-3']) ? 2 : at(b['q-1']) ? 1 : 0; steps.forEach((x, i) => { const l = x.parentElement; l.classList.toggle('on', i === s); l.classList.toggle('done', i !== s && i <= now); i === s ? x.setAttribute('aria-current', 'step') : x.removeAttribute('aria-current'); }); }
 
-  /* ---------- sizes: the chat is always as high as its first part, or as the report if that is higher ---------- */
-  function measure() { bar.style.transition = 'none'; bar.classList.remove('shut'); BAR = bar.offsetHeight + parseFloat(getComputedStyle(bar).marginTop); bar.classList.toggle('shut', !open); bar.offsetHeight; bar.style.transition = ''; TH = Math.ceil(Math.max(first.offsetHeight, report.offsetHeight - BAR)); view.classList.add('still'); lay(); view.offsetHeight; view.classList.remove('still'); }
-  let W = 0, FH = 0; new ResizeObserver(() => { if (log.offsetWidth === W && first.offsetHeight === FH) return; W = log.offsetWidth; FH = first.offsetHeight; requestAnimationFrame(measure); }).observe(first);
+  /* ---------- sizes: high enough for the longest message ---------- */
+  function measure() { view.style.height = ''; const c = getComputedStyle(log), pad = parseFloat(c.paddingTop) + parseFloat(c.paddingBottom), more = acts.offsetHeight + parseFloat(getComputedStyle(acts).marginTop), was = [first, report].map(e => e.classList.contains('thinking')); first.classList.remove('thinking'); report.classList.remove('thinking'); const least = first.offsetHeight + more + pad, all = report.offsetHeight + more + pad; first.classList.toggle('thinking', was[0]); report.classList.toggle('thinking', was[1]); const need = Math.max(least, Math.min(all, innerHeight - (innerWidth > 900 ? 230 : 340))); if (need > view.clientHeight) view.style.height = Math.ceil(need) + 'px'; if (loose) edges(); else jump(); }
+  let W = 0; new ResizeObserver(() => { if (log.offsetWidth === W) return; W = log.offsetWidth; requestAnimationFrame(measure); }).observe(log); addEventListener('resize', () => requestAnimationFrame(measure));
 
   /* ---------- what reel.js needs ---------- */
   const pics = {};
   window.adneckChat = { CHAT, later: [['shirt', 0], ['soy', 1], ['table', 2], ['egg-tue', 1], ['soy-tue', 1]], picture: n => { if (!pics[n]) { pics[n] = new Image(); pics[n].src = `assets/ads/${n}.webp`; } return pics[n]; },
-    get part() { return part; }, get busy() { return line.length > 0; }, view,
+    get part() { return part; }, get begun() { return part > 0 || second; }, get busy() { return line.length > 0; }, get ready() { return ready; }, get awake() { return awake; }, get y() { return y; }, get loose() { return loose; }, view, tick,
     link(s) { stage = s; }, // reel.js draws the ads from now on
-    reset(end) { flush(); stop(); cancelAnimationFrame(counting); while (items.length) take(items.pop().e); part = 0; second = false; jokes = [0, 0]; peak = 0; near = 0; names(); empty(); ready = !!end; first.classList.toggle('thinking', !end); if (end) { quiet = true; play(3); quiet = false; show(1); } else { show(0); buttons(''); } mark(); },
-    arrive(v) { if (part === 0 && v > .55) first.classList.remove('thinking'); if (v >= 1 && !ready) { ready = true; mark(); if (part === 0) { buttons('both'); point(first); } } }, // v: how much of the first three ads can be seen
-    scroll(h) { if (!ready) return; near = h; peak = Math.max(peak, h); if (h < -.01 && part === 0 && items.length) theFirst(); let n = 0; for (let i = 1; i < 4; i++) if (h > CHAT.parts[i]) n = i; if (n > part) play(n); else if (n < part && h < peak - .04) { peak = h; back(n); } fill(); }, // only scrolling up takes something away
+    hide() { ready = false; loose = false; acts.inert = dock.inert = true; $('.duo.choose').classList.remove('ready'); if (part === 0 && !second) { first.classList.add('thinking'); answer(''); } }, // the first three ads are hidden again. What was said since then stays
+    arrive(v) { if (v > .5) first.classList.remove('thinking'); if (v >= 1 && !ready) { ready = true; if (part === 0 && !second && !line.length) { answer('both'); point(first); } else { acts.inert = dock.inert = false; $('.duo.choose').classList.add('ready'); } edges(); } }, // v: how much of the first three ads can be seen
+    place(isHome, k) { if (isHome && !home) { peek = null; loose = false; mark(); } if (home !== isHome) view.classList.toggle('held', isHome); home = isHome; away = k; }, // k goes to 0 as the ads leave: the beginning of the thread is then in view, whatever happens
   };
-  names(); mark(); buttons('both'); show(1); measure(); document.fonts?.ready.then(measure);
+  names(); mark(); answer('both'); show(1); measure(); document.fonts?.ready.then(measure);
 })();

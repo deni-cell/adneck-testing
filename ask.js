@@ -85,7 +85,14 @@ Promise.all([...document.querySelectorAll('link[rel=stylesheet]')].map(l => l.sh
      at: the line at a time in the picture, as [height, strength] for 161 places from left to right. reach: when it has to be in place there.
      over: from here on the picture draws the line itself. els: the line inside the picture. */
   const N = 160, Q = Array.from({ length: N + 1 }, (_, i) => i / N);
-  const along = (path, kx = 1, ky = 1) => { const L = path.getTotalLength(), raw = []; for (let i = 0; i <= 480; i++) { const p = path.getPointAtLength(L * i / 480), x = p.x * kx; if (!i || x > raw[raw.length - 1][0] + .01) raw.push([x, p.y * ky]); } return raw; };
+  /* 481 points along a curve, evenly spaced. Worked out here once for each curve: asking the browser for them one by one held the whole page up for more than a second */
+  const curves = new Map(); function trace(path) {
+    const d = path.getAttribute('d'); if (curves.has(d)) return curves.get(d); const n = d.match(/[a-z]|-?[\d.]+/gi), fine = []; let x = 0, y = 0, c = '', ok = true;
+    for (let i = 0; i < n.length && ok;) { if (/[a-z]/i.test(n[i])) c = n[i++]; const v = k => +n[i + k]; if (c === 'M' || c === 'L') { x = v(0); y = v(1); i += 2; fine.push([x, y]); if (c === 'M') c = 'L'; } else if (c === 'C') { const [a, b, e, f, g, h] = [0, 1, 2, 3, 4, 5].map(v); for (let k = 1; k <= 160; k++) { const u = k / 160, w = 1 - u; fine.push([w * w * w * x + 3 * w * w * u * a + 3 * w * u * u * e + u * u * u * g, w * w * w * y + 3 * w * w * u * b + 3 * w * u * u * f + u * u * u * h]); } x = g; y = h; i += 6; } else ok = false; }
+    let pts = []; if (ok) { const l = [0]; for (let i = 1; i < fine.length; i++) l.push(l[i - 1] + Math.hypot(fine[i][0] - fine[i - 1][0], fine[i][1] - fine[i - 1][1])); for (let i = 0, k = 1; i <= 480; i++) { const at = l[l.length - 1] * i / 480; while (k < l.length - 1 && l[k] < at) k++; const u = (at - l[k - 1]) / (l[k] - l[k - 1] || 1), [ax, ay] = fine[k - 1], [bx, by] = fine[k]; pts.push([ax + (bx - ax) * u, ay + (by - ay) * u]); } }
+    else { const L = path.getTotalLength(); for (let i = 0; i <= 480; i++) { const p = path.getPointAtLength(L * i / 480); pts.push([p.x, p.y]); } } // a kind of curve this does not know
+    curves.set(d, pts); return pts; }
+  const along = (path, kx = 1, ky = 1) => { const raw = []; for (const [px, py] of trace(path)) { const x = px * kx; if (!raw.length || x > raw[raw.length - 1][0] + .01) raw.push([x, py * ky]); } return raw; };
   const spread = (raw, strong = () => 1) => { // no line left or right of its ends
     const W = week.clientWidth, s = W / N, [x0] = raw[0], [x1] = raw[raw.length - 1]; let i = 1;
     return Q.map(q => {
